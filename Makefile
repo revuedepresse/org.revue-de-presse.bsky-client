@@ -146,6 +146,9 @@ import-link-expansions: ### Turn a resolver's findings into publication_link ups
 	@test -n "$(MAP)" || { echo 'Set MAP to the resolver output, e.g. MAP=findings.jsonl' >&2; exit 1; }
 	@python3 -I ./var/import-link-expansions.py "$(MAP)"
 
+test-record-links: ### The record shapes a post's own link has to be told apart from, without a database
+	@scryer-prolog ./tests/record_links_test.pl -g 'run_test' -g 'halt'
+
 links-expand-day: ### Expand the shortened links of a day before it is ranked (DAY=YYYY-MM-DD, default yesterday)
 	@/bin/bash -c '. fun.sh && links__expand_day "$(DAY)"'
 

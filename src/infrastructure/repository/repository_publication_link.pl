@@ -2,6 +2,8 @@
     attempts_since/3,
     expansion_of/3,
     links_of_day/3,
+    pending_links/3,
+    records_of_day/3,
     rewrite_links_of_day/4,
     record_pending/3,
     record_expansion/4,
@@ -15,6 +17,8 @@
     attempts_sql/1,
     expansion_sql/1,
     links_of_day_sql/1,
+    pending_links_sql/1,
+    records_of_day_sql/1,
     lookup_sql/1,
     pending_sql/1,
     refusal_sql/1,
@@ -153,6 +157,41 @@ links_of_day(pg_session(C0, C), day(Day), Urls) :-
     interpret_links(Reply, Urls).
 links_of_day(pg_session(C, C), day(_), []) :-
     pg_backend("psql").
+
+%% pending_links(+Session, +limit(Limit), -Urls)
+%
+% The ledger's own worklist: links it has been told about and has no
+% verdict on, oldest first, at most Limit of them. The day pass reads the
+% day's text, which does not mention a link a post carries only in its
+% record, so without this those links are noted and never asked about.
+pending_links(pg_session(C0, C), limit(Limit), Urls) :-
+    pg_backend("wire"),
+    number_chars(Limit, LimitChars),
+    pending_links_sql(SQL),
+    pg_query_or_throw(pg_session(C0, C), SQL, [LimitChars], Reply),
+    interpret_links(Reply, Urls).
+pending_links(pg_session(C, C), limit(_), []) :-
+    pg_backend("psql").
+
+%% records_of_day(+Session, +day(Day), -Records)
+%
+% The text and the stored record of each of the day's publications that
+% has one, as Text-Document pairs, so record_links/3 can read the
+% addresses the text does not spell out.
+records_of_day(pg_session(C0, C), day(Day), Records) :-
+    pg_backend("wire"),
+    records_of_day_sql(SQL),
+    pg_query_or_throw(pg_session(C0, C), SQL, [Day], Reply),
+    interpret_records(Reply, Records).
+records_of_day(pg_session(C, C), day(_), []) :-
+    pg_backend("psql").
+
+interpret_records(data(Rows), Records) :-
+    maplist(two_columns, Rows, Records).
+interpret_records(error(Err), _) :-
+    throw(pg_error(Err)).
+
+two_columns([Text, Document|_], Text-Document).
 
 interpret_links(data(Rows), Urls) :-
     maplist(first_column, Rows, Urls).

@@ -3,6 +3,8 @@
     expansion_sql/1,
     links_of_day_sql/1,
     lookup_sql/1,
+    pending_links_sql/1,
+    records_of_day_sql/1,
     pending_sql/1,
     refusal_sql/1,
     rewrite_publication_sql/1,
@@ -194,6 +196,88 @@ links_of_day_sql(SQL) :-
             "  ) ",
             ") rotated ",
             "ORDER BY turn, url"
+        ],
+        SQL
+    ).
+
+%% pending_links_sql(-SQL)
+%
+% The links the ledger has been told about and has no verdict on.
+%
+% links_of_day_sql/1 reads its worklist out of the day's text, so an
+% address a post carries only in its record -- the truncated stub a
+% `richtext.facet#link` annotates, or an `embed.external` card, neither
+% of which the text spells out -- is noted `pending` by
+% record_links/3 and then asked about by nothing. These are
+% those: without them the ledger grows a worklist nothing ever drains.
+%
+% Oldest first, so a link does not wait behind every link seen after it,
+% and one per redirector before any redirector's second, for the same
+% reason links_of_day_sql/1 rotates: a run that spends its budget on one
+% service teaches the ledger nothing about the others.
+%
+% `blocked` is left out. It is not a verdict on the link but on the
+% asker, and asking again from the same place gets the same answer.
+pending_links_sql(SQL) :-
+    table(Table),
+    append(
+        [
+            "SELECT short_url FROM ( ",
+            "  SELECT short_url, ",
+            "         row_number() OVER ( ",
+            "           PARTITION BY split_part(short_url, '/', 3) ",
+            "           ORDER BY first_seen_at ",
+            "         ) AS turn ",
+            "  FROM public.", Table, " ",
+            "  WHERE status = 'pending' ",
+            ") rotated ",
+            "ORDER BY turn, short_url ",
+            "LIMIT $1::integer"
+        ],
+        SQL
+    ).
+
+%% records_of_day_sql(-SQL)
+%
+% The text and the stored record of each of a day's publications that has
+% one, so record_links/3 can read the addresses the text does not spell
+% out: the one a `richtext.facet#link` hangs over a truncated stub, and
+% the one an `embed.external` card carries.
+%
+% Decoding happens here and not in Prolog because these columns hold
+% French prose. `chars_base64/3` hands back one character per byte, so
+% `\u00c9t\u00e9` comes out as two characters that are not it; Postgres
+% `convert_from(..., 'UTF8')` does not.
+records_of_day_sql(SQL) :-
+    base64_document_column("document", Test),
+    append(
+        [
+            "SELECT convert_from(decode(text, 'base64'), 'UTF8'), ",
+            "       convert_from(decode(document, 'base64'), 'UTF8') ",
+            "FROM public.publication ",
+            "WHERE published_at::date = $1::date ",
+            "AND ", Test, " ",
+            "AND ", "(text ~ E'^[A-Za-z0-9+/=\\n]+$')"
+        ],
+        SQL
+    ).
+
+%% base64_document_column(+Column, -SQL)
+%
+% The test that tells a stored record from a legacy row.
+%
+% base64_column/2 narrows to base64 whose first character is `I` or `W`,
+% the quartets for `"` and `[`, because `publication.text` holds a quoted
+% term or a quoted list. A document holds a map, which begins `t(` and so
+% encodes to a `d`: that narrowing would reject every record there is.
+% The alphabet and the whole-quartet length are what is left, and here
+% they are enough -- a legacy document is Twitter's JSON, which carries
+% `{`, `"` and `:`, none of them base64 characters.
+base64_document_column(Column, SQL) :-
+    append(
+        [
+            "(", Column, " ~ E'^[A-Za-z0-9+/=\\n]+$' ",
+            "AND length(replace(", Column, ", chr(10), '')) % 4 = 0)"
         ],
         SQL
     ).

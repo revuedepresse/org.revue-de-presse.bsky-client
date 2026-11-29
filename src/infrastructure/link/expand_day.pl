@@ -15,7 +15,9 @@
 ]).
 :- use_module('../repository/repository_publication_link', [
     links_of_day/3,
+    pending_links/3,
     record_expansion/4,
+    records_of_day/3,
     record_pending/3,
     record_refusal/4,
     rewrite_links_of_day/4
@@ -29,6 +31,7 @@
     plan_of/2
 ]).
 :- use_module('../../link_shortener', [shortened_url_t/2]).
+:- use_module('record_links', [shortened_record_links/3]).
 :- use_module('../../stream', [writeln/2]).
 
 /**
@@ -83,14 +86,54 @@ expand_day_links(Day) :-
 expand_day_links(pg_session(C0, C), Day) :-
     links_of_day(pg_session(C0, C1), day(Day), Urls),
     tfilter(shortened_url_t, Urls, Shortened),
-    length(Shortened, Pending),
     link_expansion_batch(Batch),
-    expansion_decisions(Shortened, [], Batch, Decisions),
+    records_of_day(pg_session(C1, C2), day(Day), Records),
+    record_addresses(Records, FromRecords),
+    unseen(FromRecords, Shortened, FreshRecords),
+    append(Shortened, FreshRecords, FromDay),
+    pending_links(pg_session(C2, C3), limit(Batch), Noted),
+    tfilter(shortened_url_t, Noted, NotedShortened),
+    unseen(NotedShortened, FromDay, FreshNoted),
+    append(FromDay, FreshNoted, Worklist),
+    length(Worklist, Pending),
+    expansion_decisions(Worklist, [], Batch, Decisions),
     plan_of(Decisions, plan(_, ask(Asked), note(_))),
     length(Asked, Count),
     format("expanding ~d of ~d shortened links for ~s~n", [Count, Pending, Day]),
-    ask_each(Asked, pg_session(C1, C), Day, 0-0),
+    ask_each(Asked, pg_session(C3, C), Day, 0-0),
     format("done~n", []).
+
+%% record_addresses(+Records, -Urls)
+%
+% The shortened addresses the day's records carry, without duplicates.
+%
+% A row whose record cannot be read costs its own links and nothing else:
+% expanding a link is an improvement on having collected the post, and an
+% improvement must not be the reason a day's pass stops.
+record_addresses(Records, Urls) :-
+    addresses_of(Records, WithDuplicates),
+    unseen(WithDuplicates, [], Urls).
+
+addresses_of([], []).
+addresses_of([Text-Document|Records], Urls) :-
+    (   catch(shortened_record_links(Document, Text, Found), _, false)
+    ->  true
+    ;   Found = [] ),
+    addresses_of(Records, Rest),
+    append(Found, Rest, Urls).
+
+%% unseen(+Urls, +Seen, -Fresh)
+%
+% The members of Urls not already in Seen, order kept. The day's text and
+% the ledger's worklist overlap -- a link typed into a post is in both --
+% and asking twice spends a budget that attempts_since/3 counts across
+% every run.
+unseen([], _, []).
+unseen([Url|Urls], Seen, Fresh) :-
+    if_(memberd_t(Url, Seen),
+        unseen(Urls, Seen, Fresh),
+        ( Fresh = [Url|Rest],
+          unseen(Urls, [Url|Seen], Rest) )).
 
 %% ask_each(+Urls, +Session, +Day, +Resolved-Refused)
 %
