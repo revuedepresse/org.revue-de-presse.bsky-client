@@ -306,6 +306,7 @@ function links__expand_day() {
 }
 alias links-expand-day='links__expand_day'
 
+
 function infrastructure__list__count() {
     configure
 
@@ -584,6 +585,12 @@ function test() {
     # stops saying anything about this collector -- so the agreement is checked
     # here, with the suite, rather than left to whoever remembers.
     scryer-prolog ./tests/proofs_bridge_test.pl -g 'run_test' |
+        tee -a ./test.log
+
+    # The shapes a post's own link has to be told apart from: the author's
+    # bio facets, a quoted post's card, and the `#view` copy beside the
+    # record form.
+    scryer-prolog ./tests/record_links_test.pl -g 'run_test' |
         tee -a ./test.log
 
     # Scryer only reports a missing predicate when the call runs: check
