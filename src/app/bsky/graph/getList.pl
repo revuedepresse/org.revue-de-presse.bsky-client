@@ -171,8 +171,27 @@ list_uri(Session, MainListAtUri, JSONAssoc, Uri) :-
         foldl(on_get_list_item, WrappedItemsAssocs, ItemsAssocs, C1, C).
 
     %% on_get_list_item(+WrappedItemAssoc, +ItemAssoc, +In, -Out).
+    % One member must never abort the whole list. catch/3 guards a throw;
+    % the second disjunct guards a plain FAILURE, which is what a missing
+    % optional field produces and what catch/3 cannot see.
+    %
+    % A member whose profile had no avatar failed from_event/2, and the
+    % failure travelled up through this fold, process_items/3, list_uri/4
+    % and send_request/4 to surface as get_list_request_failed/1 --
+    % blaming an HTTP request that had in fact succeeded, and persisting
+    % nothing for any of the members.
+    %
+    % once/1 commits to whichever branch ran, so a later member's failure
+    % cannot backtrack into an earlier one and report it a second time.
     on_get_list_item(WrappedItemAssoc, ItemAssoc, In, Out) :-
-        onGetListItem(pg_session(In, Out), WrappedItemAssoc, ItemAssoc).
+        once((
+            catch(onGetListItem(pg_session(In, Out), WrappedItemAssoc, ItemAssoc),
+                  E,
+                  ( Out = In,
+                    log_error([list_item_error(E)]) ))
+        ;   ( Out = In,
+              log_error([list_item_failed]) )
+        )).
 
     %% try_to_get_profile(+MainListAtUri, +Assoc, +In, -Out).
     %
