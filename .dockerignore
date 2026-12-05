@@ -3,6 +3,7 @@ var/tmp/*
 .git
 .github
 var/log
+var/tmp
 var/cache
 deps/scryer-prolog/target
 deps/scryer-prolog/.git
