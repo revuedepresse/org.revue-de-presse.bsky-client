@@ -1,0 +1,12 @@
+# Copy to docker-compose.override.yaml. Not tracked: it is yours.
+services:
+  worker:
+    # Keeps the container up so a goal can be driven in it without rebuilding.
+    entrypoint: ["sleep", "infinity"]
+    volumes:
+      - ../../src:/var/www/org.revue-de-presse.bsky/src
+      - ../../tests:/var/www/org.revue-de-presse.bsky/tests
+
+  database:
+    ports:
+      - "${POSTGRES_PORT:-55433}:5432"

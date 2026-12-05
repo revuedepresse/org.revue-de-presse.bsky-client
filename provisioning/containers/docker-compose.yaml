@@ -1,0 +1,44 @@
+# The worker and the database it talks to, for running the worker in a
+# container. The suite's own Postgres lives in the repository's compose.yaml
+# and is driven by the make test targets; this file is for provisioning, and
+# the two are deliberately separate so a test run cannot take down a worker.
+#
+# Copy docker-compose.override.yaml.dist to docker-compose.override.yaml for
+# anything local: a bind mount over the sources, a different port, a goal to
+# run instead of the interpreter's prompt.
+services:
+  worker:
+    build:
+      # The repository root, two levels up: the image needs the submodules.
+      context: ../..
+      dockerfile: provisioning/containers/worker/Dockerfile
+      args:
+        WORKER_DIRECTORY: ${WORKER_DIRECTORY:-/var/www/org.revue-de-presse.bsky}
+    image: ${WORKER_IMAGE:-org.revue-de-presse.bsky-client:latest}
+    env_file:
+      - path: ../../.env.local
+        required: false
+    volumes:
+      # Logs belong to the service, not to a container that gets replaced.
+      - ../volumes/log:/var/www/org.revue-de-presse.bsky/var/log
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: "no"
+
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-worker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-worker}
+      POSTGRES_DB: ${POSTGRES_DB:-org_revue_de_presse}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+    volumes:
+      - ../../docker/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ../volumes/database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

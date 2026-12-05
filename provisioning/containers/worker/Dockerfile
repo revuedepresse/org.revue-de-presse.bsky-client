@@ -2,9 +2,9 @@
 #
 # The arch-neutral official image, not arm64v8/rust: its manifest resolves to
 # the builder's platform. Pinned to arm64 this built natively only on an arm64
-# builder; anywhere else it ran under emulation, where compiling scryer-prolog
-# from source costs far more than the build it serves. Pass --platform to
-# buildx to produce an image for another architecture.
+# builder; anywhere else it ran under emulation, where compiling
+# scryer-prolog from source costs far more than the build it serves. Pass
+# --platform to buildx to produce an image for another architecture.
 #
 # bookworm, not bullseye: bullseye reached end-of-life on 2026-08-31 and the
 # Debian mirrors no longer carry its security pocket, so every apt-get
@@ -22,20 +22,22 @@
 # change to make deliberately and not as part of a base bump.
 FROM rust:1.85-slim-bookworm
 
+# The build context is the repository root, so that deps/scryer-prolog -- a
+# submodule, not a vendored copy -- is reachable:
+#
+#   docker build -f provisioning/containers/worker/Dockerfile .
+ARG WORKER_DIRECTORY=/var/www/org.revue-de-presse.bsky
+
+COPY ./provisioning/containers/_scripts /opt/local/_scripts
 COPY ./deps/scryer-prolog /opt/local/scryer-prolog
-COPY ./ /var/www/org.revue-de-presse.bsky
 
-WORKDIR /opt/local/scryer-prolog
+RUN /opt/local/_scripts/install-service-requirements.sh && \
+    /opt/local/_scripts/install-app-requirements.sh \
+        /opt/local/scryer-prolog \
+        /usr/local/bin/scryer-prolog
 
-RUN apt-get update && \
-    apt-get install -y \
-    build-essential \
-    libssl-dev musl-tools \
-    pkg-config  \
-    systemtap-sdt-dev && \
-    cargo build --bin scryer-prolog --release && \
-    mv /opt/local/scryer-prolog/target/release/scryer-prolog /usr/local/bin/scryer-prolog
+COPY ./ ${WORKER_DIRECTORY}
 
-WORKDIR /var/www/org.revue-de-presse.bsky
+WORKDIR ${WORKER_DIRECTORY}
 
-CMD ["sh", "-c", "/usr/local/bin/scryer-prolog"]
+ENTRYPOINT ["/opt/local/_scripts/cmd-service.sh"]
