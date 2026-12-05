@@ -1,2 +1,12 @@
 .env.local
 var/tmp/*
+.git
+.github
+var/log
+var/cache
+deps/scryer-prolog/target
+deps/scryer-prolog/.git
+deps/postgresql-prolog/.git
+proofs
+doc
+**/*.log
