@@ -678,3 +678,89 @@ function staging_db_truncate() {
 }
 
 set +Eeuo pipefail
+
+# ---------------------------------------------------------------------------
+# Provisioning
+#
+# The container definitions live under provisioning/containers, as they do in
+# the sibling projects. The build context is the repository root, because the
+# image needs the submodules: deps/scryer-prolog is where the interpreter is
+# built from, and deps/postgresql-prolog is the database driver.
+# ---------------------------------------------------------------------------
+
+#% provisioning_compose_file -> the compose file these procedures drive.
+function provisioning_compose_file() {
+    printf '%s' "${PWD}/provisioning/containers/docker-compose.yaml"
+}
+
+#% provision_requirements -> whether this checkout can build the image.
+function provision_requirements() {
+    local missing
+    missing=0
+
+    if [ ! -f 'deps/scryer-prolog/Cargo.toml' ]; then
+        printf 'The interpreter submodule is not checked out: run %s.%s' \
+            'git submodule update --init --recursive deps/scryer-prolog' $'\n' 1>&2
+        missing=1
+    fi
+
+    if [ ! -f 'deps/postgresql-prolog/postgresql.pl' ]; then
+        printf 'The database driver submodule is not checked out: run %s.%s' \
+            'git submodule update --init --recursive deps/postgresql-prolog' $'\n' 1>&2
+        missing=1
+    fi
+
+    if [ "${missing}" -ne 0 ]; then
+        return 1
+    fi
+
+    printf 'The requirements are in place.%s' $'\n'
+}
+
+#% provision_build [<platform>] -> build the worker image.
+#
+# Without a platform the image is built for the machine doing the building.
+# Pass one -- linux/amd64, linux/arm64 -- to build for another, which goes
+# through buildx and QEMU and takes considerably longer.
+function provision_build() {
+    local platform
+    platform="${1:-}"
+
+    provision_requirements || return 1
+
+    if [ -z "${platform}" ]; then
+        docker build \
+            --file provisioning/containers/worker/Dockerfile \
+            --tag "${WORKER_IMAGE:-org.revue-de-presse.bsky-client:latest}" \
+            .
+        return
+    fi
+
+    docker buildx build \
+        --platform "${platform}" \
+        --file provisioning/containers/worker/Dockerfile \
+        --tag "${WORKER_IMAGE:-org.revue-de-presse.bsky-client:latest}" \
+        --load \
+        .
+}
+
+#% provision_up -> start the worker and its database.
+function provision_up() {
+    docker compose --file "$(provisioning_compose_file)" up --detach --build
+}
+
+#% provision_down -> stop them and remove the containers.
+function provision_down() {
+    docker compose --file "$(provisioning_compose_file)" down --remove-orphans
+}
+
+#% provision_shell -> a shell in the worker container.
+function provision_shell() {
+    docker compose --file "$(provisioning_compose_file)" \
+        run --rm --entrypoint /bin/bash worker
+}
+
+#% provision_logs -> follow the worker's output.
+function provision_logs() {
+    docker compose --file "$(provisioning_compose_file)" logs --follow worker
+}

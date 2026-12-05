@@ -408,3 +408,21 @@ check-proofs: proofs-setup ### Machine-check every proof file listed in proofs/c
 
 check-proof-obligations: ### Report how many stated laws are proven, per stage, from proofs/obligations.tsv
 	@awk -F'\t' '/^#/ || NF < 6 { next } { total++; if ($$6 == "proven") proven++ } END { printf "obligations: %d proven of %d stated\n", proven, total }' proofs/obligations.tsv
+
+provision-requirements: ### Check that the submodules the image needs are checked out
+	@source ./fun.sh && provision_requirements
+
+provision-build: ### Build the worker image for this machine (PLATFORM=linux/amd64 to cross-build)
+	@source ./fun.sh && provision_build "$(PLATFORM)"
+
+provision-up: ### Start the worker and its database from provisioning/containers
+	@source ./fun.sh && provision_up
+
+provision-down: ### Stop them and remove the containers
+	@source ./fun.sh && provision_down
+
+provision-shell: ### Open a shell in the worker container
+	@source ./fun.sh && provision_shell
+
+provision-logs: ### Follow the worker's output
+	@source ./fun.sh && provision_logs
