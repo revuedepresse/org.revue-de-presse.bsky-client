@@ -1,5 +1,26 @@
-# https://hub.docker.com/r/arm64v8/rust/tags?name=slim-bulls
-FROM arm64v8/rust:1.85-slim-bullseye
+# https://hub.docker.com/_/rust/tags?name=1.85-slim-bookworm
+#
+# The arch-neutral official image, not arm64v8/rust: its manifest resolves to
+# the builder's platform. Pinned to arm64 this built natively only on an arm64
+# builder; anywhere else it ran under emulation, where compiling scryer-prolog
+# from source costs far more than the build it serves. Pass --platform to
+# buildx to produce an image for another architecture.
+#
+# bookworm, not bullseye: bullseye reached end-of-life on 2026-08-31 and the
+# Debian mirrors no longer carry its security pocket, so every apt-get
+# install in this file had begun failing with a wall of 404s -- perl-base,
+# libssl1.1, python3.9, gpgv and the rest. The image could not be rebuilt at
+# all, on any architecture.
+#
+# bookworm is a supported base, not a current one: security support for it
+# was handed to the LTS team on 2026-07-12 and runs to 2028-06-30. trixie is
+# the current stable, and this image cannot use it yet -- the rust image
+# publishes trixie variants only from 1.99 onward, while rust-toolchain.toml
+# tracks scryer-prolog's own rust-version = "1.85" on purpose, to keep the
+# submodule build deterministic. Reaching trixie means either lifting that
+# pin or installing 1.85 onto debian:trixie-slim with rustup, which is a
+# change to make deliberately and not as part of a base bump.
+FROM rust:1.85-slim-bookworm
 
 COPY ./deps/scryer-prolog /opt/local/scryer-prolog
 COPY ./ /var/www/org.revue-de-presse.bsky
@@ -10,10 +31,8 @@ RUN apt-get update && \
     apt-get install -y \
     build-essential \
     libssl-dev musl-tools \
-    neovim \
     pkg-config  \
-    systemtap-sdt-dev \
-    vim && \
+    systemtap-sdt-dev && \
     cargo build --bin scryer-prolog --release && \
     mv /opt/local/scryer-prolog/target/release/scryer-prolog /usr/local/bin/scryer-prolog
 
