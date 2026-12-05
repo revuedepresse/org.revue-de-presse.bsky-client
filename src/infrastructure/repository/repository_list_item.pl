@@ -584,7 +584,7 @@ from_event(Payload, row(Avatar, Description, DID, Handle, DisplayName)) :-
     get_assoc(subject, Assoc, Subject),
     assoc_to_keys(Subject, SubjectKeys),
     writeln('list items keys':SubjectKeys),
-    get_assoc(avatar, Subject, Avatar),
+    avatar_or_none(Subject, Avatar),
     writeln(avatar:Avatar),
     display_name_or_handle(Subject, DisplayName),
     writeln(displayName:DisplayName),
@@ -598,6 +598,20 @@ from_event(Payload, row(Avatar, Description, DID, Handle, DisplayName)) :-
     writeln(indexedAt:IndexedAt),
     extract_associated_chat(Subject),
     extract_or_default_description(Subject, Description).
+
+% A profile may have no avatar: Bluesky omits the key rather than sending
+% a null, so get_assoc/3 FAILS on it rather than yielding null. The
+% column downstream has always expected it to be optional --
+% COALESCE(NULLIF(r.usr_avatar::text, ''), ' ') AS string__avatar -- so
+% stand the same blank in here.
+%
+% Read with a bare get_assoc/3, a single avatar-less member of a list
+% failed from_event/2, and that failure aborted the import of the whole
+% list. See tests/list_item_optional_fields_test.pl.
+avatar_or_none(Subject, Avatar) :-
+    get_assoc(avatar, Subject, Avatar).
+avatar_or_none(Subject, " ") :-
+    \+ get_assoc(avatar, Subject, _).
 
 % A profile may have no display name; its handle stands in for it.
 display_name_or_handle(Subject, DisplayName) :-
