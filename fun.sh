@@ -578,6 +578,8 @@ function test() {
         ./tests/feed_post_shapes_test.pl \
         ./tests/stored_payload_line_break_test.pl \
         ./tests/clean_text_test.pl \
+        ./tests/list_item_from_event_test.pl \
+        ./tests/list_item_optional_fields_test.pl \
         -g halt |
         tee ./test.log
     # The LPTP proofs are about the mirrors under proofs/kernel/. If a mirror
