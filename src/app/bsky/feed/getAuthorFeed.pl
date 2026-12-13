@@ -11,6 +11,7 @@
 :- use_module(library(charsio)).
 :- use_module(library(dcgs)).
 :- use_module(library(dif)).
+:- use_module(library(files)).
 :- use_module(library(http/http_open)).
 :- use_module(library(iso_ext)).
 :- use_module(library(lists)).
@@ -166,12 +167,41 @@ resolve_endpoint(Params, OperationId, ParamName, Params, Endpoint) :-
 resolve_next_cursor(FeedAssoc, NextCursor) :- get_assoc(cursor, FeedAssoc, NextCursor).
 resolve_next_cursor(FeedAssoc, 'none') :- \+ get_assoc(cursor, FeedAssoc, _).
 
-% One-shot dump of the latest HTTP body and the parsed pair list
-% to disk, used to assemble a reproducer for the scryer
-% unify_constant SIGSEGV. Overwrites the same files every call.
+% Dump of the latest HTTP body and the parsed pair list to disk, used to
+% assemble a reproducer for the scryer unify_constant SIGSEGV.
+%
+% The directory is release-relative and the names carry the running
+% process, so a capture says which collection and which run produced it.
+% The previous path was machine-wide and fixed, so a capture could not say
+% which collector or which run wrote it, and each call overwrote the one
+% before it -- two collectors writing at once left a file belonging to
+% neither.
+capture_directory("var/tmp/segv-investigation").
+
+ensure_capture_directory :-
+    capture_directory(Dir),
+    once(capture_directory_ready(Dir)).
+
+capture_directory_ready(Dir) :-
+    directory_exists(Dir).
+capture_directory_ready(Dir) :-
+    \+ directory_exists(Dir),
+    make_directory_path(Dir).
+
+capture_run_slug(Slug) :-
+    pid(PID),
+    number_chars(PID, Digits),
+    append("pid-", Digits, Slug).
+
+capture_paths(BodyPath, PairsPath) :-
+    capture_directory(Dir),
+    capture_run_slug(Slug),
+    append([Dir, "/last-feed-body-", Slug, ".txt"], BodyPath),
+    append([Dir, "/last-feed-pairs-", Slug, ".pl"], PairsPath).
+
 capture_feed_response(BodyChars, ResponsePairs) :-
-    BodyPath  = "/tmp/segv-investigation/last-feed-body.txt",
-    PairsPath = "/tmp/segv-investigation/last-feed-pairs.pl",
+    ensure_capture_directory,
+    capture_paths(BodyPath, PairsPath),
     open(BodyPath, write, BodyStream, [type(text)]),
     write(BodyStream, BodyChars),
     close(BodyStream),
