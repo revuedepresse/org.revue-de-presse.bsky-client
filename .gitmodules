@@ -4,7 +4,7 @@
 	branch = fixing/http-open-incomplete-body
 [submodule "deps/postgresql-prolog"]
 	path = deps/postgresql-prolog
-	url = https://github.com/thierrymarianne/postgresql-prolog.git
+	url = https://github.com/thierrymarianne/contrib-postgresql-prolog.git
 	branch = fix/query-redo-determinism
 [submodule "deps/doclog"]
 	path = deps/doclog

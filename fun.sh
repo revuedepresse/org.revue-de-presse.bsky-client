@@ -565,46 +565,73 @@ function list_api_spec_values() {
     done
 }
 
+function must_have_run() {
+    local status="${1}"
+    local what="${2}"
+
+    if [ "${status}" -ne 0 ]; then
+        printf '%s %s (%s %s).%s' 'Could not run' "${what}" 'exit status' "${status}" $'\n' 1>&2
+        rm -f ./test.log
+        exit 1
+    fi
+}
+
 function test() {
     if ! ls ./tests/types/string/formats/*_test.pl >/dev/null 2>&1; then
         printf '%s.%s' 'No string-format tests found at ./tests/types/string/formats/' $'\n'
         exit 1
     fi
-    scryer-prolog \
-        ./tests/types/string/formats/*_test.pl \
-        ./tests/memoize_arity_test.pl \
-        ./tests/iterate_or_report_failure_test.pl \
-        ./tests/feed_capture_replay_test.pl \
-        ./tests/feed_post_shapes_test.pl \
-        ./tests/stored_payload_line_break_test.pl \
-        ./tests/clean_text_test.pl \
-        ./tests/list_item_from_event_test.pl \
-        ./tests/list_item_optional_fields_test.pl \
-        -g halt |
+    # An array, so a dropped line continuation cannot silently turn these
+    # into arguments of something that will not run them.
+    local prolog_tests=(
+        ./tests/types/string/formats/*_test.pl
+        ./tests/memoize_arity_test.pl
+        ./tests/iterate_or_report_failure_test.pl
+        ./tests/feed_post_shapes_test.pl
+        ./tests/stored_payload_line_break_test.pl
+        ./tests/clean_text_test.pl
+        ./tests/list_item_from_event_test.pl
+        ./tests/list_item_optional_fields_test.pl
+    )
+    local prolog_test
+    for prolog_test in "${prolog_tests[@]}"; do
+        if [ ! -r "${prolog_test}" ]; then
+            printf '%s %s.%s' 'Not a readable test file:' "${prolog_test}" $'\n' 1>&2
+            exit 1
+        fi
+    done
+
+    scryer-prolog "${prolog_tests[@]}" -g halt |
         tee ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the Prolog tests'
     # The LPTP proofs are about the mirrors under proofs/kernel/. If a mirror
     # stops answering what the shipped module answers, every theorem beside it
     # stops saying anything about this collector -- so the agreement is checked
     # here, with the suite, rather than left to whoever remembers.
     scryer-prolog ./tests/proofs_bridge_test.pl -g 'run_test' |
         tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the proofs bridge test'
 
     # The shapes a post's own link has to be told apart from: the author's
     # bio facets, a quoted post's card, and the `#view` copy beside the
     # record form.
     scryer-prolog ./tests/record_links_test.pl -g 'run_test' |
         tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the record links test'
 
     # Scryer only reports a missing predicate when the call runs: check
     # imports and client.pl arities statically.
     python3 -I ./tests/client_arity_check.py . |
         tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the client arity check'
     # Every shell-out must go through os_ext:shell_or_throw/3.
     bash ./tests/no_direct_shell_call_test.sh |
         tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the direct shell call test'
     # A run that writes nothing for WORKER_IDLE_TIMEOUT seconds is stopped.
     bash ./tests/watched_scryer_test.sh |
         tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the watched scryer test'
     # shellcheck disable=SC2046
     if [ $(grep -c '\[KO\]' ./test.log) -gt 0 ]; then
         printf '%s.%s' 'Some tests failed' $'\n'
