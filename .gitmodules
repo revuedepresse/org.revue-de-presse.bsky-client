@@ -12,5 +12,5 @@
 	branch = honor-omit-in-file-walk
 [submodule "deps/ciao"]
 	path = deps/ciao
-	url = git@github.com:thierrymarianne/contrib-ciao-priv.git
+	url = https://github.com/thierrymarianne/contrib-ciao-priv.git
 	branch = main
