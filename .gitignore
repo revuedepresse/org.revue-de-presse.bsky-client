@@ -21,8 +21,3 @@ proofs/kernel/facets.projected
 tests/assertions/.translated
 tests/assertions/.check.log
 tests/assertions/plus.gr
-deps/ciao/
-proofs/ciao/.projected.pl
-proofs/ciao/.analysed.pl
-proofs/ciao/planner_core_*_co.pl
-proofs/ciao/*.itf

@@ -400,58 +400,6 @@ LPTP_REPO ?= https://github.com/thierrymarianne/contrib-lptp
 LPTP_BRANCH ?= lptp_and_scryer-prolog
 SCRYER ?= scryer-prolog
 
-CIAO_FORK_URL ?= https://github.com/thierrymarianne/contrib-ciao-priv.git
-CIAO_FORK_REF ?= f5b60dbdfb7cbea6de19e9d87266490317f53965
-CIAO_DIR ?= deps/ciao
-CIAO_BIN ?= $(CIAO_DIR)/build/bin
-
-ciao-setup: ### Recover the pinned Ciao + CiaoPP distribution into deps/ciao. Clones CIAO_FORK_URL at CIAO_FORK_REF on demand: it is a development dependency, so it is deliberately not a submodule and no ordinary clone or CI run fetches it. Every bundle and its exact upstream ref is listed in deps/ciao/CIAO-PINS.md.
-	@[ -e $(CIAO_DIR)/.git ] || git clone --quiet $(CIAO_FORK_URL) $(CIAO_DIR) || { \
-	  echo "ciao-setup: cannot clone $(CIAO_FORK_URL) -- it is a private fork;" >&2; \
-	  echo "  set CIAO_FORK_URL to a reachable remote, or ask for access." >&2; exit 1; }
-	@cd $(CIAO_DIR) && git fetch --quiet origin $(CIAO_FORK_REF) 2>/dev/null || true
-	@cd $(CIAO_DIR) && git checkout --quiet $(CIAO_FORK_REF) || { \
-	  echo "ciao-setup: $(CIAO_FORK_REF) not present in $(CIAO_DIR)" >&2; exit 1; }
-	@echo "ciao-setup: deps/ciao at $(CIAO_FORK_REF)"
-
-ciao-build: ciao-setup ### Build Ciao and CiaoPP inside deps/ciao/build. Writes nothing outside the repository and does not touch any instance already installed elsewhere. Fails three ways: a non-zero exit, a missing binary, or any error the log reports without setting the exit status -- a bundle dropped for a missing dependency and a file whose compilation aborts both leave the build reporting success.
-	@cd $(CIAO_DIR) && ./ciao-boot.sh local-install > ../../var/log/ciao-build.log 2>&1
-	@[ -x $(CIAO_BIN)/ciaopp ] && [ -x $(CIAO_BIN)/ciao ] || { \
-	  echo "ciao-build: no ciao/ciaopp under $(CIAO_BIN); tail of var/log/ciao-build.log:" >&2; \
-	  tail -20 var/log/ciao-build.log >&2; exit 1; }
-	@if grep -nE 'ERROR|aborting|missing bundle' var/log/ciao-build.log >&2; then \
-	  echo "ciao-build: the build reported the errors above; see var/log/ciao-build.log" >&2; \
-	  exit 1; \
-	fi
-	@echo "ciao-build: ciao and ciaopp built under $(CIAO_BIN), no errors reported"
-
-ciao-check: ### Report which bundles the built instance carries and confirm its CiaoPP runs. Fails if deps/ciao has not been built.
-	@[ -x $(CIAO_BIN)/ciaopp ] || { echo "ciao-check: no CiaoPP in $(CIAO_BIN) -- run make ciao-build" >&2; exit 1; }
-	@echo "bundles:" && ls -d $(CIAO_DIR)/*/ | sed 's|.*/\([^/]*\)/|  \1|' | grep -vxE '  (build|build-boot)'
-	@echo "pins:" && sed -n '/^| /p' $(CIAO_DIR)/CIAO-PINS.md | sed 's/^/  /'
-	@$(CIAO_BIN)/ciaopp --help > /dev/null 2>&1 && echo "ciaopp: runs"
-
-project-planner-ciao: ### Regenerate proofs/ciao/planner_core.pl from src/link_expansion.pl
-	@./var/project-planner-ciao.sh
-
-ciao-analyse: ### Run CiaoPP's non-failure and determinism analyses over the projected planner core and report, per predicate, what it proved. Refuses to run if the projection has drifted from src/link_expansion.pl.
-	@[ -x $(CIAO_BIN)/ciaopp ] || { echo "ciao-analyse: no CiaoPP in $(CIAO_BIN) -- run make ciao-build" >&2; exit 1; }
-	@./var/project-planner-ciao.sh proofs/ciao/.projected.pl
-	@diff -u proofs/ciao/planner_core.pl proofs/ciao/.projected.pl > /dev/null || { \
-	  echo "ciao-analyse: proofs/ciao/planner_core.pl is NOT the projection of src/link_expansion.pl. Run make project-planner-ciao." >&2; \
-	  diff -u proofs/ciao/planner_core.pl proofs/ciao/.projected.pl >&2 || true; \
-	  rm -f proofs/ciao/.projected.pl; exit 1; }
-	@rm -f proofs/ciao/.projected.pl
-	@cd proofs/ciao && $(abspath $(CIAO_BIN))/ciaopp -A planner_core.pl -f ana_nf=nf -f ana_det=det -o .analysed.pl > /dev/null 2>&1
-	@./var/ciao-report.sh proofs/ciao/.analysed.pl
-	@rm -f proofs/ciao/.analysed.pl
-
-ciao-upgrade: ### Re-point every bundle in deps/ciao at its current upstream ref and rewrite CIAO-PINS.md. Changes the working tree only -- review the diff, rebuild, then commit inside deps/ciao. CIAO_TAG selects the core tag (default v1.26.0).
-	@./var/ciao-upgrade.sh
-
-ciao-clean: ### Remove the build products under deps/ciao, leaving the pinned sources
-	@cd $(CIAO_DIR) && rm -rf build build-boot
-
 proofs-setup: ### Clone and build the LPTP proof checker into tmp/lptp (does nothing if already there)
 	@[ -d $(LPTP_DIR) ] || git clone -b $(LPTP_BRANCH) $(LPTP_REPO) $(LPTP_DIR)
 	@[ -f $(LPTP_DIR)/src/lptp.pl ] || $(MAKE) -C $(LPTP_DIR) lptp
