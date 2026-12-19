@@ -12,6 +12,11 @@
 
 :- use_module(library(lists)).
 
+% compare/3 is total and deterministic on any two terms by the standard.
+% CiaoPP has no property for it, so without this the dispatch below inherits
+% a possibly_fails it cannot discharge.
+:- trust comp compare(O, A, B) : ( term(O), term(A), term(B) ) + ( not_fails, is_det ).
+
 :- entry known_decision(A, U, D) : ( ground(A), ground(U), var(D) ).
 :- entry known_decision_(T, A, U, D) : ( ground(T), ground(A), ground(U), var(D) ).
 :- entry spend(B, U, D, L) : ( int(B), ground(U), var(D), var(L) ).
@@ -75,10 +80,13 @@ plan_with(note(Url),
           plan(Pairs, Ask, note(Note)),
           plan(Pairs, Ask, note([Url|Note]))).
 
-budget_left(Allowance, Spent, 0) :-
-    Allowance =< Spent.
 budget_left(Allowance, Spent, Left) :-
-    Spent < Allowance,
+    compare(Ord, Allowance, Spent),
+    budget_left_(Ord, Allowance, Spent, Left).
+
+budget_left_(<, _Allowance, _Spent, 0).
+budget_left_(=, _Allowance, _Spent, 0).
+budget_left_(>, Allowance, Spent, Left) :-
     Left is Allowance - Spent.
 
 resolved_or_same(Url, Url, unavailable(no_destination_in_page)).

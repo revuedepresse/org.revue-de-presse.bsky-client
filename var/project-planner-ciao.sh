@@ -8,7 +8,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 out="${1:-$repo/proofs/ciao/planner_core.pl}"
 src="$repo/src/link_expansion.pl"
 
-names='known_answer decision known_decision known_decision_ substitution spend plan_of plan_with budget_left refusal_status dead_code answer_of_outcome answer_of_status known_statuses answer_of_status_ resolved_or_same expansion_decisions'
+names='known_answer decision known_decision known_decision_ substitution spend plan_of plan_with budget_left budget_left_ refusal_status dead_code answer_of_outcome answer_of_status known_statuses answer_of_status_ resolved_or_same expansion_decisions'
 
 mkdir -p "$(dirname "$out")"
 {
