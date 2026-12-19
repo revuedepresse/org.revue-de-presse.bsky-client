@@ -21,20 +21,38 @@ nothing below it touches an encoding.
 %% text_with_whole_addresses(+Text, +Facets, -WithWholeAddresses)
 text_with_whole_addresses(Text, Facets, Fixed) :-
     facet_list(Facets, List),
-    chars_utf8bytes(Text, Bytes),
-    length(Bytes, Total),
-    findall(Start-End-UriBytes,
+    findall(Start-End-Uri,
             ( member(Facet, List),
               % The first address a feature names is the one that belongs in
               % the range; `once/1` rather than a cut, as elsewhere here.
-              once(facet_replacement(Facet, Start, End, Uri)),
-              chars_utf8bytes(Uri, UriBytes) ),
+              once(facet_replacement(Facet, Start, End, Uri)) ),
             Candidates),
-    facet_usable_only(Candidates, Bytes, Usable),
+    text_with_candidates(Candidates, Text, Fixed).
+
+%% text_with_candidates(+Candidates, +Text, -WithWholeAddresses)
+%
+% A record that names no address leaves the text alone, and says so before
+% the text is ever converted: the whole byte round trip is skipped rather
+% than performed and undone. [F4 in proofs/obligations.tsv]
+text_with_candidates([], Text, Text).
+text_with_candidates([Candidate|Candidates], Text, Fixed) :-
+    chars_utf8bytes(Text, Bytes),
+    length(Bytes, Total),
+    facet_encoded([Candidate|Candidates], Encoded),
+    facet_usable_only(Encoded, Bytes, Usable),
     facet_descending(Usable, Descending),
     facet_accept(Descending, Total, Accepted),
     facet_apply_each(Accepted, Bytes, FixedBytes),
     chars_utf8bytes(Fixed, FixedBytes).
+
+%% facet_encoded(+Candidates, -WithUrisAsBytes)
+%
+% Uris cross into the fragment as bytes, so nothing below the marker touches
+% an encoding.
+facet_encoded([], []).
+facet_encoded([Start-End-Uri|Rest], [Start-End-UriBytes|More]) :-
+    chars_utf8bytes(Uri, UriBytes),
+    facet_encoded(Rest, More).
 
 %% facet_list(+Facets, -List)
 %
