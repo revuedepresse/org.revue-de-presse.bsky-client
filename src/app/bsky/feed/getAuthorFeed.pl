@@ -2,8 +2,13 @@
     app__bsky__feed__getAuthorFeed/2,
     feed_since/1,
     feed_start/2,
+    next_after_page/4,
     report_iteration_failure/1,
     resolve_cutoff_date/3
+]).
+
+:- use_module('feed_pages', [
+    walk_pages/6
 ]).
 
 :- use_module(library(assoc)).
@@ -83,8 +88,13 @@ app__bsky__feed__getAuthorFeed_headers(ListHeaders) :-
         'User-Agent'('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36')
     ].
 
-%% send_request(+Session, +Params, +AnchorIn, -AnchorOut, -ResponsePairs, -StatusCode).
-send_request(Session, Params, AnchorIn, AnchorOut, ResponsePairs, StatusCode) :-
+%% send_request(+Session, +Params, +AnchorIn, -Carry, -ResponsePairs, -StatusCode).
+%
+% Session = pg_session(In, Out). Reads one page, stores its posts, and
+% hands back `carry(Out, AnchorOut, Next)` -- what feed_pages:walk_pages/6
+% needs to read the page after this one. The walk, not this predicate,
+% is what goes on to that page.
+send_request(pg_session(In, Out), Params, AnchorIn, carry(Out, AnchorOut, Next), ResponsePairs, StatusCode) :-
     endpoint_spec_pairs(SpecPairs, false),
 
     pairs_keys(SpecPairs, [string(Verb)]),
@@ -133,7 +143,8 @@ send_request(Session, Params, AnchorIn, AnchorOut, ResponsePairs, StatusCode) :-
     length(Feed, HowManyPostsInFeed),
     numlist(HowManyPostsInFeed, IndicesStartingAt1),
 
-    once(iterate_or_report_failure(Session, NextCursor, HowManyPostsInFeed, Feed, IndicesStartingAt1, ParamValue, AnchorOut)),
+    once(iterate_or_report_failure(pg_session(In, Out), NextCursor, HowManyPostsInFeed, Feed, IndicesStartingAt1)),
+    once(next_after_page(NextCursor, ParamValue, AnchorOut, Next)),
 
     append([OperationId, " call failed"], FailedHttpRequestErrorMessage),
     chars_si(FailedHttpRequestErrorMessage),
@@ -213,23 +224,21 @@ capture_feed_response(BodyChars, ResponsePairs) :-
     nl(PairsStream),
     close(PairsStream).
 
-%% iterate_or_report_failure(+Session, +NextCursor, +Total, +Feed, +Indices, +ParamValue, +Anchor)
+%% iterate_or_report_failure(+Session, +NextCursor, +Total, +Feed, +Indices)
 %
-% Session = pg_session(In, Out). Folds the feed through
-% onGetAuthorFeed/5 threading the connection from one post to the
-% next, then recurses into follow_or_finalize/4 (which may
-% paginate to the next page through the same session).
+% Session = pg_session(In, Out). Folds the page's posts through
+% onGetAuthorFeed/5, threading the connection from one post to the
+% next. Where the walk goes after this page is next_after_page/4's.
 %
-% Already-indexed posts stop the per-page fold but not the
-% pagination: the cursor-based recursion continues from the next
-% page. This preserves the pre-refactor behaviour of bailing out
-% of the page after the first already-known post while keeping the
-% per-post catch in onGetAuthorFeed/5 active for everything else
+% Already-indexed posts stop the per-page fold but not the walk: it
+% carries on from the next page's cursor. This preserves the
+% pre-refactor behaviour of bailing out of the page after the first
+% already-known post while keeping the per-post catch in
+% onGetAuthorFeed/5 active for everything else
 % (pg_query_silently_failed and malformed_post are routed to
 % skipped_post entries, unknown exceptions propagate).
-iterate_or_report_failure(pg_session(In, OutFinal), NextCursor, Total, Feed, Indices, ParamValue, Anchor) :-
-    fold_feed(pg_session(In, OutFold), Total, NextCursor, Feed, Indices),
-    follow_or_finalize(pg_session(OutFold, OutFinal), NextCursor, ParamValue, Anchor).
+iterate_or_report_failure(pg_session(In, Out), NextCursor, Total, Feed, Indices) :-
+    fold_feed(pg_session(In, Out), Total, NextCursor, Feed, Indices).
 
 %% fold_feed(+Session, +Total, +NextCursor, +Feed, +Indices)
 %
@@ -282,14 +291,20 @@ set_anchor_if_unset(none, [FirstWrapped|_], FirstIndexedAt) :-
 set_anchor_if_unset(none, [], none) :-
     writeln([cutoff_anchor_skipped_empty_feed], true).
 
-follow_or_finalize(pg_session(C, C), 'none', _ParamValue, _Anchor) :-
+%% next_after_page(+NextCursor, +ParamValue, +Anchor, -Next)
+%
+% Says what the walk does once this page is stored: `stop(Reason)`, or
+% `next(Params)` for the page at NextCursor. Deciding it here, instead
+% of reaching for that page from inside this one, is what lets the page
+% just stored be dropped before the next is read -- see feed_pages.pl.
+next_after_page('none', _ParamValue, _Anchor, stop(fetched_all_available_feed_posts)) :-
     writeln('fetched all available feed posts', true).
-follow_or_finalize(pg_session(In, Out), NextCursor, ParamValue, Anchor) :-
+next_after_page(NextCursor, ParamValue, Anchor, Next) :-
     dif(NextCursor, 'none'),
     once(feed_since(Since)),
     once(resolve_cutoff_date(Since, Anchor, CutoffDate)),
     cursor_date_prefix(NextCursor, CursorDate),
-    once(continue_or_stop_at_cutoff(pg_session(In, Out), CursorDate, CutoffDate, NextCursor, ParamValue, Anchor)).
+    once(continue_or_stop_at_cutoff(CursorDate, CutoffDate, NextCursor, ParamValue, Next)).
 
 %% feed_since(-Since).
 %
@@ -372,17 +387,22 @@ digit_char(Char) :-
         length(DatePrefix, 10),
         append(DatePrefix, _, IsoChars).
 
-    continue_or_stop_at_cutoff(pg_session(C, C), CursorDate, CutoffDate, NextCursor, _ParamValue, _Anchor) :-
+    continue_or_stop_at_cutoff(CursorDate, CutoffDate, NextCursor, _ParamValue,
+                               stop(stopped_cursor_more_than_two_days_before_anchor)) :-
         CursorDate @< CutoffDate,
         writeln([stopped_cursor_more_than_two_days_before_anchor|[NextCursor, cutoff(CutoffDate)]], true).
-    continue_or_stop_at_cutoff(pg_session(In, Out), CursorDate, CutoffDate, NextCursor, ParamValue, Anchor) :-
-        \+ (CursorDate @< CutoffDate),
-        NextParams = actor(ParamValue)-cursor(NextCursor),
-        app__bsky__feed__getAuthorFeed_paginate(pg_session(In, Out), NextParams, Anchor, _AnchorOut, _Props).
+    continue_or_stop_at_cutoff(CursorDate, CutoffDate, NextCursor, ParamValue,
+                               next(actor(ParamValue)-cursor(NextCursor))) :-
+        \+ (CursorDate @< CutoffDate).
 
-%% app__bsky__feed__getAuthorFeed(+Params, -Props).
+%% app__bsky__feed__getAuthorFeed(+Params, -Summary).
 %
 % [app.bsky.feed.getAuthorFeed](https://docs.bsky.app/docs/api/app-bsky-feed-get-author-feed)
+%
+% Summary is `feed_walked(pages(N), Reason)`: how many pages the walk
+% read and what stopped it. It is deliberately small -- holding a page
+% of the response past the page itself is what feed_pages.pl exists to
+% prevent -- and no caller reads it beyond the log line below.
 %
 % Pagination walks distinct cursors, so the per-(actor,cursor) cache
 % would never hit on a normal traversal; the kept-around dynamic
@@ -414,7 +434,9 @@ app__bsky__feed__getAuthorFeed(Actor, Props) :-
     open_pg_connection(Conn0),
     writeln([database_connection_opened], true),
     catch(
-        ( app__bsky__feed__getAuthorFeed_paginate(pg_session(Conn0, ConnFinal), Params, none, _AnchorOut, Props),
+        ( walk_pages(app__bsky__feed__getAuthorFeed_page,
+                     pg_session(Conn0, ConnFinal), Params, none, 0, Props),
+          writeln([feed_walked|[Props]], true),
           close_pg_connection(ConnFinal) ),
         Err,
         ( best_effort_close_session(Conn0, ConnFinal),
@@ -440,10 +462,14 @@ close_pg_connection_if_distinct(Conn0, ConnFinal) :-
     dif(Conn0, ConnFinal),
     close_pg_connection(Conn0).
 
-%% app__bsky__feed__getAuthorFeed_paginate(+Session, +Params, +AnchorIn, -AnchorOut, -Props).
-app__bsky__feed__getAuthorFeed_paginate(pg_session(In, Out), Params, AnchorIn, AnchorOut, Props) :-
+%% app__bsky__feed__getAuthorFeed_page(+Session, +Params, +AnchorIn, -Carry).
+%
+% One page, as feed_pages:walk_pages/6 asks for it: the request, the
+% page's posts stored, and `carry(Out, AnchorOut, Next)` handed back.
+% A request that fails is logged and fails the walk, as it did before.
+app__bsky__feed__getAuthorFeed_page(pg_session(In, Out), Params, AnchorIn, Carry) :-
     catch(
-        send_request(pg_session(In, Out), Params, AnchorIn, AnchorOut, Pairs, StatusCode),
+        send_request(pg_session(In, Out), Params, AnchorIn, Carry, Pairs, StatusCode),
         E,
         if_(
             E = failed_http_request(Message, Pairs, StatusCode),
@@ -458,5 +484,5 @@ app__bsky__feed__getAuthorFeed_paginate(pg_session(In, Out), Params, AnchorIn, A
         chars_si(ErrorMessageChars),
         atom_chars(ErrorMessage, ErrorMessageChars),
         log_error([ErrorMessage]), fail),
-        Props = Pairs
+        true
     ).

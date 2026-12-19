@@ -265,6 +265,12 @@ test-configure-shell: ### Regression: fun.sh configure exports SHELL (default /b
 test-watched-scryer: ### Regression: a worker run that writes nothing for WORKER_IDLE_TIMEOUT seconds, or runs past WORKER_TIMEOUT, is stopped and labelled worker_stalled
 	@bash ./tests/watched_scryer_test.sh
 
+test-feed-pages-memory: ### Regression: a feed walk holds one page at a time -- walking 40 pages costs no more memory than walking 8, so a long run is not killed at the idle limit
+	@bash ./tests/feed_pages_memory_test.sh
+
+test-feed-next-page: ### Regression: a stored page says where the walk goes next (exhausted feed, cursor inside the window, cursor past the cutoff) instead of reaching for the next page from inside itself
+	@mkdir -p var/tmp; TEMP_DIR=$(CURDIR)/var/tmp scryer-prolog ./tests/feed_next_page_test.pl -g halt
+
 test-no-direct-shell-call: ### Guard: no shell/2 call in src/ outside os_ext:shell_or_throw/3
 	@bash ./tests/no_direct_shell_call_test.sh
 
