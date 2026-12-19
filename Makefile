@@ -152,6 +152,21 @@ test-record-links: ### The record shapes a post's own link has to be told apart 
 links-expand-day: ### Expand the shortened links of a day before it is ranked (DAY=YYYY-MM-DD, default yesterday)
 	@/bin/bash -c '. fun.sh && links__expand_day "$(DAY)"'
 
+test-facet-text: ### Pure: the whole address replaces the cut one, by the byte range the facet names
+	@scryer-prolog ./tests/facet_text_test.pl -g 'run_test' < /dev/null
+
+test-ingest-whole-address: ### Pure: the collector stores the whole address, so no later pass has to recover it
+	@scryer-prolog ./tests/ingest_whole_address_test.pl -g 'run_test' < /dev/null
+
+harvest-cut-addresses: ### Pair the addresses Bluesky cut short with the whole ones in the facets stored beside them (DAYS=500). Reads only; prints a map on stdout
+	@python3 -I ./var/harvest-cut-addresses.py "$(or $(DAYS),500)"
+
+test-harvest-cut-addresses: ### Pure: which cut addresses the facets can settle, and which are refused rather than guessed
+	@python3 -I ./tests/cut_addresses_harvest_test.py
+
+test-cut-addresses: ### Pure: the ranking-file rewriter reaches addresses Bluesky cut short, in every spelling the served files use
+	@python3 -I ./tests/cut_addresses_rewrite_test.py
+
 test-proofs-bridge: ### The obligation the proofs rest on: the LPTP mirrors answer what the shipped modules answer
 	@scryer-prolog ./tests/proofs_bridge_test.pl -g 'run_test'
 
