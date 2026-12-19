@@ -149,6 +149,9 @@ import-link-expansions: ### Turn a resolver's findings into publication_link ups
 links-expand-day: ### Expand the shortened links of a day before it is ranked (DAY=YYYY-MM-DD, default yesterday)
 	@/bin/bash -c '. fun.sh && links__expand_day "$(DAY)"'
 
+test-cut-addresses: ### Pure: the ranking-file rewriter reaches addresses Bluesky cut short, in every spelling the served files use
+	@python3 -I ./tests/cut_addresses_rewrite_test.py
+
 test-proofs-bridge: ### The obligation the proofs rest on: the LPTP mirrors answer what the shipped modules answer
 	@scryer-prolog ./tests/proofs_bridge_test.pl -g 'run_test'
 

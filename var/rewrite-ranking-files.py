@@ -70,6 +70,23 @@ for short, expanded in pairs.items():
     by_full[short] = expanded
     by_bare[bare(short)] = expanded
 
+# A cut address is keyed by its lookup form: no scheme, real soliduses, and
+# one spelling of the ellipsis. The served files write that ellipsis three
+# ways -- three full stops, a literal one, and the escape `\u2026`, whose
+# characters on disk are a backslash and `u2026` -- and the ledger may hold
+# either of the first two, so both sides are canonicalised before they meet.
+ELLIPSIS = re.compile(r'(?:\.\.\.|\u2026|\\u2026)$')
+
+
+def cut_key(text):
+    return ELLIPSIS.sub('...', bare(text.replace('\\/', '/')))
+
+
+by_cut = {}
+for short in pairs:
+    if ELLIPSIS.search(short):
+        by_cut[cut_key(short)] = pairs[short]
+
 hosts = sorted({key.split('/', 1)[0] for key in by_bare}, key=len, reverse=True)
 host_alternation = '|'.join(re.escape(host) for host in hosts)
 
@@ -77,6 +94,16 @@ host_alternation = '|'.join(re.escape(host) for host in hosts)
 # generations of encoder apart. The full form is tried first and, being
 # earlier in the text, wins anyway; the bare form carries the boundary.
 PATTERN = re.compile(
+    # A cut address is recognised first. The shortener alternatives below stop
+    # at the first character outside `[A-Za-z0-9_%-]`, so against
+    # `watch?v=X0HY...` they would match `watch`, look that up, miss, and
+    # consume the prefix -- leaving the ellipsis unreachable. This alternative
+    # is anchored on the ellipsis instead, which is what makes it safe to let
+    # the path run over query characters at all.
+    r'(?:(?<=\\n)|(?<=\\t)|(?<=\\r)|(?<![A-Za-z0-9./_-]))'
+    r'(?P<cut>(?:https?:(?:\\?/){2})?(?:' + host_alternation + r')'
+    r'(?:\\?/)[^\s"]*?(?:\.\.\.|\u2026|\\u2026))'
+    r'|'
     r'(?P<full>https?:(?:\\?/){2}(?:' + host_alternation + r')(?:\\?/)[A-Za-z0-9_%-]+)'
     r'|'
     # A bare address needs a left boundary, or `bit.ly/x` would also match
@@ -101,7 +128,21 @@ def substitute(match):
     spell = escaped if was_escaped else plain
     key = text.replace('\\/', '/')
 
-    if match.lastgroup == 'full' or match.group('full') is not None:
+    if match.group('cut') is not None:
+        expanded = by_cut.get(cut_key(text))
+        if expanded is None:
+            misses[cut_key(text)] = misses.get(cut_key(text), 0) + 1
+            return text
+        # Written bare, it stays bare where the destination is https, by the
+        # same rule as a bare shortened address; written with a scheme, it
+        # keeps one.
+        if text.replace('\\/', '/').startswith('http'):
+            target = expanded
+        else:
+            target = bare(expanded) if expanded.startswith('https://') else expanded
+        form = 'cut-escaped' if was_escaped else 'cut'
+        value = spell(target)
+    elif match.lastgroup == 'full' or match.group('full') is not None:
         expanded = by_full.get(key)
         if expanded is None:
             misses[key] = misses.get(key, 0) + 1
@@ -154,7 +195,7 @@ for name in sorted(os.listdir(DIRECTORY)):
 print('%s: %d files read, %d %s, %d refused' %
       ('APPLIED' if not DRY else 'DRY RUN', files, changed,
        'changed' if not DRY else 'would change', refused))
-for form in ('plain', 'escaped', 'bare', 'bare-escaped'):
+for form in ('plain', 'escaped', 'bare', 'bare-escaped', 'cut', 'cut-escaped'):
     print('  %-14s %6d substitutions' % (form, hits.get(form, 0)))
 print('  %-14s %6d occurrences in %d distinct addresses the ledger cannot expand'
       % ('unmatched', sum(misses.values()), len(misses)))
