@@ -406,12 +406,16 @@ CIAO_BIN ?= $(CIAO_DIR)/build/bin
 ciao-setup: ### Recover the pinned Ciao + CiaoPP distribution into deps/ciao. Every bundle and its exact upstream ref is listed in deps/ciao/CIAO-PINS.md; only ciao-lang/ciao carries tags upstream, so the rest are pinned by commit.
 	@git submodule update --init --recursive $(CIAO_DIR)
 
-ciao-build: ciao-setup ### Build Ciao and CiaoPP inside deps/ciao/build. Writes nothing outside the repository and does not touch any instance already installed elsewhere. Success is the binaries existing, not the exit status: lpdoc fails generating CiaoPP's tutorial documentation and v1.26.0 offers no flag to skip it, so the log is kept and shown only if a binary is actually missing.
-	@cd $(CIAO_DIR) && ./ciao-boot.sh local-install > ../../var/log/ciao-build.log 2>&1 || true
+ciao-build: ciao-setup ### Build Ciao and CiaoPP inside deps/ciao/build. Writes nothing outside the repository and does not touch any instance already installed elsewhere. Fails three ways: a non-zero exit, a missing binary, or any error the log reports without setting the exit status -- a bundle dropped for a missing dependency and a file whose compilation aborts both leave the build reporting success.
+	@cd $(CIAO_DIR) && ./ciao-boot.sh local-install > ../../var/log/ciao-build.log 2>&1
 	@[ -x $(CIAO_BIN)/ciaopp ] && [ -x $(CIAO_BIN)/ciao ] || { \
 	  echo "ciao-build: no ciao/ciaopp under $(CIAO_BIN); tail of var/log/ciao-build.log:" >&2; \
 	  tail -20 var/log/ciao-build.log >&2; exit 1; }
-	@echo "ciao-build: ciao and ciaopp built under $(CIAO_BIN)"
+	@if grep -nE 'ERROR|aborting|missing bundle' var/log/ciao-build.log >&2; then \
+	  echo "ciao-build: the build reported the errors above; see var/log/ciao-build.log" >&2; \
+	  exit 1; \
+	fi
+	@echo "ciao-build: ciao and ciaopp built under $(CIAO_BIN), no errors reported"
 
 ciao-check: ### Report which bundles the built instance carries and confirm its CiaoPP runs. Fails if deps/ciao has not been built.
 	@[ -x $(CIAO_BIN)/ciaopp ] || { echo "ciao-check: no CiaoPP in $(CIAO_BIN) -- run make ciao-build" >&2; exit 1; }
