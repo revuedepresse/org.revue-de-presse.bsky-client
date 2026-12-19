@@ -1,19 +1,20 @@
 # Machine-checked proofs of the link handling
 
-Eleven of the fourteen laws in `obligations.tsv` are proven and machine-
-checked; three are partial. The checker's own verdict is reproduced, not
-committed: `make check-proofs` writes it to `proofs/check.log`, which is
+Fourteen of the eighteen laws in `obligations.tsv` are proven and machine-
+checked; three are partial and one is open. The checker's own verdict is
+reproduced, not committed: `make check-proofs` writes it to `proofs/check.log`, which is
 generated and ignored, as are the `.gr` and `.thm` files LPTP compiles and
-the LaTeX it renders under `proofs/latex/`. Run it to see `recogniser o.k.`
-and
-`planner o.k.` for yourself.
+the LaTeX it renders under `proofs/latex/`. Run it to see `recogniser o.k.`,
+`planner o.k.` and `facets o.k.` for yourself.
 
 LPTP (Stärk's Logic Program Theorem Prover, running on Scryer Prolog via
 [contrib-lptp], branch `lptp_and_scryer-prolog`) machine-checks theorems about
 pure Prolog. What it is here to check is the part of this collector that can
 lose a link: the address rewriter in `src/link_shortener.pl`, the expansion
-planner in `src/infrastructure/link/unfurl.pl`, and the ledger's verdicts in
-`src/infrastructure/repository/repository_publication_link.pl`.
+planner in `src/infrastructure/link/unfurl.pl`, the ledger's verdicts in
+`src/infrastructure/repository/repository_publication_link.pl`, and the facet
+substitution in `src/facet_text.pl`, which reads back the addresses Bluesky
+stores cut short.
 
     make proofs-setup   # clone and build the checker into tmp/lptp (idempotent)
     make check-proofs   # check every proof file listed in check.pl; log in check.log
@@ -90,6 +91,30 @@ to be written where no tool can read it as a guarantee.
   is proven today is that there is at most one verdict and that it is true or
   false; that there is always one needs groundness reasoning these proofs do
   not set up.
-- **The two mirrors are complete**, not merely in agreement on the corpus. The
-  bridge compares them on the addresses the rankings actually carry; it does
-  not prove the relations equal for every input.
+- **The mirrors are complete**, not merely in agreement on the corpus. The
+  bridge compares them on the addresses the rankings actually carry and on
+  posts built from the shapes production sends; it does not prove the
+  relations equal for every input.
+- **`chars_utf8bytes/2` round-trips.** The facet laws (`F1`, `F2`, `F4`) are
+  about splicing one list into another, and `proofs/kernel/facets.pl` says
+  nothing about what a byte is -- deliberately, because the laws hold of the
+  byte list whatever the encoding maps it to. What is therefore not proven is
+  the step on either side of them: that converting the text to UTF-8 and back
+  returns the text. It is a Scryer builtin, outside anything LPTP can read,
+  and it is the reason the module indexes bytes at all -- Bluesky measures a
+  facet in bytes, so a character-indexed substitution is correct until the
+  first accented letter and wrong after it. `tests/facet_text_test.pl` pins
+  that with an accented-prefix case; nothing proves it.
+- **`text_with_whole_addresses/3` is total** -- that every post gets a text
+  back rather than a failure. The same gap as `shortened_url_t/2` above and
+  for the same reason: `describes_text/3` admits only `0 #=< Start #=< End
+  #=< Total`, which is what lets the mirror use natural numbers at all, but a
+  facet whose range is out of order or past the end of the text is dropped by
+  a constraint rather than answered about, and the proofs do not set up the
+  groundness reasoning that would turn "at most one answer" into "always one".
+- **The ordering the facet laws assume is the ordering the module
+  produces.** `F2` is proven as an implication, with "every replacement starts
+  at or after m" as its hypothesis; `by_descending_start/2` is not mirrored,
+  so that hypothesis is discharged by reading an insertion sort. This one is
+  not only prose: it is row `F3`, open, because it is a law about a shipped
+  predicate and a mirror could be written for it.
