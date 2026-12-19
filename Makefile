@@ -149,6 +149,12 @@ import-link-expansions: ### Turn a resolver's findings into publication_link ups
 links-expand-day: ### Expand the shortened links of a day before it is ranked (DAY=YYYY-MM-DD, default yesterday)
 	@/bin/bash -c '. fun.sh && links__expand_day "$(DAY)"'
 
+harvest-cut-addresses: ### Pair the addresses Bluesky cut short with the whole ones in the facets stored beside them (DAYS=500). Reads only; prints a map on stdout
+	@python3 -I ./var/harvest-cut-addresses.py "$(or $(DAYS),500)"
+
+test-harvest-cut-addresses: ### Pure: which cut addresses the facets can settle, and which are refused rather than guessed
+	@python3 -I ./tests/cut_addresses_harvest_test.py
+
 test-cut-addresses: ### Pure: the ranking-file rewriter reaches addresses Bluesky cut short, in every spelling the served files use
 	@python3 -I ./tests/cut_addresses_rewrite_test.py
 
