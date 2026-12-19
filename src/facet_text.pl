@@ -1,6 +1,8 @@
 :- module(facet_text, [text_with_whole_addresses/3]).
 
 :- use_module(library(charsio)).
+:- use_module(library(clpz)).
+:- use_module(library(dif)).
 :- use_module(library(lists)).
 
 /**
@@ -12,7 +14,7 @@ whole one, with the byte range the display form occupies. Keeping the text
 alone is what left 18,523 addresses needing recovery: a cut address, unlike a
 shortened one, has no redirect to follow, so once the text is stored without
 its facets the tail is gone for good and can only be read back out of the
-status document.
+status document afterwards.
 
 This is the cheap half of that repair, done at the moment the post is read,
 where the facets are still in hand. It is not a guess -- no prefix matching,
@@ -32,35 +34,51 @@ Three things the byte range demands:
 
 A facet with no `uri` -- a mention, a hashtag -- indexes something that is not
 an address, and is passed over.
+
+No `( C -> T ; E )` and no `!`, per the sweep of 2026-05-19: the alternatives
+are clauses dispatched on their heads, guarded by `dif/2` or by `zcompare/3`'s
+three-way answer, and the one place that wants a single answer from several
+says so with `once/1`.
 */
 
 %% text_with_whole_addresses(+Text, +Facets, -WithWholeAddresses)
 %
-% Facets as the JSON reader leaves them: `list([...])` or a bare list of
-% `pairs([...])`. Anything else is a record shape we do not know, and the text
-% is handed back untouched rather than half-rewritten.
-text_with_whole_addresses(Text, list(Facets), Fixed) :-
-    !,
-    text_with_whole_addresses(Text, Facets, Fixed).
+% One clause, because the shapes are told apart by `facet_list/2` rather than
+% by a chain of guards here. A facets value that is not a list at all finds
+% nothing in `member/2`, so the text comes back untouched without a clause
+% having to say so.
 text_with_whole_addresses(Text, Facets, Fixed) :-
-    proper_list(Facets),
-    !,
+    facet_list(Facets, List),
     chars_utf8bytes(Text, Bytes),
     length(Bytes, Total),
     findall(Start-End-Uri,
-            ( member(Facet, Facets),
-              facet_replacement(Facet, Start, End, Uri),
-              Start >= 0,
-              End >= Start,
-              End =< Total ),
+            ( member(Facet, List),
+              % The first address a feature names is the one that belongs in
+              % the range; `once/1` rather than a cut, as elsewhere here.
+              once(facet_replacement(Facet, Start, End, Uri)),
+              describes_text(Start, End, Total) ),
             Unsorted),
-    % Descending by where it starts, so each range still describes the bytes
-    % it was measured against when its turn comes.
     by_descending_start(Unsorted, Descending),
     apply_each(Descending, Bytes, FixedBytes),
     chars_utf8bytes(Fixed, FixedBytes).
 
-text_with_whole_addresses(Text, _, Text).
+%% facet_list(+Facets, -List)
+%
+% Two disjoint clauses rather than a cut: the JSON reader hands facets over
+% wrapped as `list([...])`, and a caller holding them already unwrapped hands
+% over the list itself. `dif/2` keeps the second clause off the wrapped form.
+facet_list(list(Facets), Facets).
+facet_list(Facets, Facets) :-
+    dif(Facets, list(_)).
+
+%% describes_text(+Start, +End, +Total)
+%
+% The range belongs to the text in hand: it starts no earlier than the
+% beginning, does not run backwards, and ends inside it.
+describes_text(Start, End, Total) :-
+    0 #=< Start,
+    Start #=< End,
+    End #=< Total.
 
 %% facet_replacement(+Facet, -Start, -End, -Uri)
 %
@@ -73,14 +91,45 @@ facet_replacement(pairs(Entries), Start, End, Uri) :-
     member(string("features")-Features, Entries),
     feature_uri(Features, Uri).
 
-feature_uri(list(Features), Uri) :-
-    !,
-    feature_uri(Features, Uri).
+%% feature_uri(+Features, -Uri)
+%
+% A link facet's features carry a `uri`; a mention's carry a `did` and a
+% hashtag's a `tag`, and neither is an address.
 feature_uri(Features, Uri) :-
-    proper_list(Features),
-    member(pairs(Feature), Features),
-    member(string("uri")-string(Uri), Feature),
-    !.
+    facet_list(Features, List),
+    member(pairs(Feature), List),
+    member(string("uri")-string(Uri), Feature).
+
+%% by_descending_start(+Replacements, -Ordered)
+%
+% An insertion sort, written out rather than taken from a library: a post
+% carries a handful of facets, and the ordering is the whole correctness
+% argument for applying them, so it is stated next to the reason for it.
+by_descending_start([], []).
+by_descending_start([Replacement|Rest], Ordered) :-
+    by_descending_start(Rest, Sorted),
+    insert_by_start(Sorted, Replacement, Ordered).
+
+insert_by_start([], Replacement, [Replacement]).
+insert_by_start([Head|Rest], Replacement, Ordered) :-
+    Head = HeadStart-_-_,
+    Replacement = Start-_-_,
+    zcompare(Order, Start, HeadStart),
+    insert_ordered(Order, Head, Rest, Replacement, Ordered).
+
+%% insert_ordered(+Order, +Head, +Rest, +Replacement, -Ordered)
+%
+% Dispatched on zcompare/3's answer, so the three cases are three heads.
+insert_ordered(>, Head, Rest, Replacement, [Replacement, Head|Rest]).
+insert_ordered(=, Head, Rest, Replacement, [Replacement, Head|Rest]).
+insert_ordered(<, Head, Rest, Replacement, [Head|Ordered]) :-
+    insert_by_start(Rest, Replacement, Ordered).
+
+%% apply_each(+Replacements, +Bytes, -Replaced)
+apply_each([], Bytes, Bytes).
+apply_each([Replacement|Rest], Bytes, Replaced) :-
+    apply_replacement(Replacement, Bytes, Once),
+    apply_each(Rest, Once, Replaced).
 
 %% apply_replacement(+Start-End-Uri, +Bytes, -Replaced)
 apply_replacement(Start-End-Uri, Bytes, Replaced) :-
@@ -92,34 +141,3 @@ apply_replacement(Start-End-Uri, Bytes, Replaced) :-
     chars_utf8bytes(Uri, UriBytes),
     append(Prefix, UriBytes, Head),
     append(Head, Suffix, Replaced).
-
-%% proper_list(+Term)
-%
-% Spelled out rather than taken from a library: Scryer's library(lists) does
-% not export is_list/1.
-proper_list([]).
-proper_list([_|Tail]) :-
-    proper_list(Tail).
-
-apply_each([], Bytes, Bytes).
-apply_each([Replacement|Rest], Bytes, Replaced) :-
-    apply_replacement(Replacement, Bytes, Once),
-    apply_each(Rest, Once, Replaced).
-
-%% by_descending_start(+Replacements, -Ordered)
-%
-% An insertion sort, written out rather than taken from a library: a post
-% carries a handful of facets, and the ordering is the whole correctness
-% argument for applying them, so it is stated here next to the reason.
-by_descending_start([], []).
-by_descending_start([R|Rs], Ordered) :-
-    by_descending_start(Rs, Rest),
-    insert_by_start(Rest, R, Ordered).
-
-insert_by_start([], R, [R]).
-insert_by_start([S-E-U|Rest], Start-End-Uri, Ordered) :-
-    (   Start >= S
-    ->  Ordered = [Start-End-Uri, S-E-U|Rest]
-    ;   Ordered = [S-E-U|Tail],
-        insert_by_start(Rest, Start-End-Uri, Tail)
-    ).
