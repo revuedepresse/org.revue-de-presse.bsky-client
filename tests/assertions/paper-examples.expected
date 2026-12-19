@@ -1,0 +1,23 @@
+% GENERATED from Ciao assertions by var/assertion-to-lptp.pl.
+% Scheme: arXiv:2607.20249, Eq. 2 (success), Eq. 3 and Table 4 (comp).
+
+:- lemma(plus:type,
+    all [x,y,z]: succeeds plus(?x,?y,?z) & succeeds nat(?x) & succeeds nat(?y)
+    => succeeds nat(?z),
+    []).
+
+:- lemma(plus:ground,
+    all [x,y,z]: succeeds plus(?x,?y,?z) & gr(?x) & gr(?y)
+    => gr(?z),
+    []).
+
+:- lemma(plus:termination,
+    all [x,y,z]: succeeds nat(?x) & succeeds nat(?y)
+    => terminates plus(?x,?y,?z),
+    []).
+
+:- lemma(plus:not_fails,
+    all [x,y]: succeeds nat(?x) & succeeds nat(?y)
+    => (ex z: ~ terminates plus(?x,?y,?z) \/ succeeds plus(?x,?y,?z)),
+    []).
+

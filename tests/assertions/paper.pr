@@ -1,0 +1,32 @@
+:- initialize.
+:- needs_gr($(proofs)/plus).
+
+:- lemma(plus:type,
+    all [x,y,z]: succeeds plus(?x,?y,?z) & succeeds nat(?x) & succeeds nat(?y)
+    => succeeds nat(?z),
+    [
+      induction(
+        [all [x,y,z]: succeeds plus(?x,?y,?z)
+         => (succeeds nat(?x) & succeeds nat(?y) => succeeds nat(?z))],
+        [ step([y],
+            [],
+            assume(succeeds nat(0) & succeeds nat(?y),
+              [succeeds nat(?y)],
+              succeeds nat(?y)),
+            succeeds nat(0) & succeeds nat(?y) => succeeds nat(?y)),
+          step([x,y,z],
+            [succeeds nat(?x) & succeeds nat(?y) => succeeds nat(?z),
+             succeeds plus(?x,?y,?z)],
+            assume(succeeds nat(s(?x)) & succeeds nat(?y),
+              [def succeeds nat(s(?x)) by completion,
+               succeeds nat(?x),
+               succeeds nat(?x) & succeeds nat(?y),
+               succeeds nat(?z),
+               def succeeds nat(s(?z)) by completion,
+               succeeds nat(s(?z))],
+              succeeds nat(s(?z))),
+            succeeds nat(s(?x)) & succeeds nat(?y) => succeeds nat(s(?z)))
+        ])
+    ]).
+
+:- bye(paper).
