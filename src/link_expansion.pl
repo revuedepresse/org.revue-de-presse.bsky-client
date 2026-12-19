@@ -179,17 +179,10 @@ plan_with(note(Url),
 % What an allowance has left once a window's attempts are counted off it.
 % A window that overspent — two runs overlapping, a resolver sharing the
 % ledger — leaves zero rather than a negative allowance.
+budget_left(Allowance, Spent, 0) :-
+    Allowance =< Spent.
 budget_left(Allowance, Spent, Left) :-
-    compare(Ord, Allowance, Spent),
-    budget_left_(Ord, Allowance, Spent, Left).
-
-%% budget_left_(+Ord, +Allowance, +Spent, -Left)
-%
-% Ord is compare/3's verdict on the two integers, so the three clauses below
-% exhaust it.
-budget_left_(<, _Allowance, _Spent, 0).
-budget_left_(=, _Allowance, _Spent, 0).
-budget_left_(>, Allowance, Spent, Left) :-
+    Spent < Allowance,
     Left is Allowance - Spent.
 
 %% outcome_of(+Code, +Url, +Body, -Outcome)
