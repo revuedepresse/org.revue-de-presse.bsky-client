@@ -415,6 +415,23 @@ project-facet-core: ## Regenerate proofs/kernel/facets.pl from src/facet_text.pl
 	@./var/project-facet-core.sh
 	@echo "project-facet-core: proofs/kernel/facets.pl regenerated from src/facet_text.pl."
 
+test-assertion-translation: proofs-setup ### Translate the paper's Ciao assertions into LPTP lemmas, diff against the recorded output, and machine-check the lemma that carries a proof
+	@ASSERTIONS_FILE=tests/assertions/paper-examples.pl $(SCRYER) var/assertion-to-lptp.pl > tests/assertions/.translated 2>&1
+	@diff -u tests/assertions/paper-examples.expected tests/assertions/.translated || { \
+	  echo "test-assertion-translation: the translator no longer produces the recorded lemmas (diff above)." >&2; \
+	  exit 1; }
+	@export LPTP_ROOT_DIR=$$(cd $(LPTP_DIR) && pwd) && \
+	  export ASSERTIONS_DIR=$$(cd tests/assertions && pwd) && \
+	  $(SCRYER) -g "consult('$(LPTP_DIR)/src/lptp.pl'),consult('tests/assertions/check.pl')" -g halt 2>&1 \
+	  > tests/assertions/.check.log
+	@! grep -qE '! LPTP-(Error|Syntax|Warning):' tests/assertions/.check.log || { \
+	  echo "test-assertion-translation: LPTP rejected a translated lemma:" >&2; \
+	  grep -E '! LPTP-' tests/assertions/.check.log >&2; exit 1; }
+	@grep -qE '! LPTP-Message: paper o\.k\.' tests/assertions/.check.log || { \
+	  echo "test-assertion-translation: the proof file was never finalised, so its lemma was never checked." >&2; \
+	  exit 1; }
+	@echo "test-assertion-translation: the translation reproduces the paper's lemmas, and the proven one checks."
+
 check-proofs: proofs-setup ### Machine-check every proof file listed in proofs/check.pl (log in proofs/check.log)
 	@mkdir -p proofs/latex
 	@./var/project-facet-core.sh proofs/kernel/facets.projected
