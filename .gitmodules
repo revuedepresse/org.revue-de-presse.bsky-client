@@ -10,7 +10,3 @@
 	path = deps/doclog
 	url = https://github.com/thierrymarianne/contrib-doclog.git
 	branch = honor-omit-in-file-walk
-[submodule "deps/ciao"]
-	path = deps/ciao
-	url = https://github.com/thierrymarianne/contrib-ciao-priv.git
-	branch = main

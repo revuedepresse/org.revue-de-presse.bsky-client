@@ -400,11 +400,19 @@ LPTP_REPO ?= https://github.com/thierrymarianne/contrib-lptp
 LPTP_BRANCH ?= lptp_and_scryer-prolog
 SCRYER ?= scryer-prolog
 
+CIAO_FORK_URL ?= https://github.com/thierrymarianne/contrib-ciao-priv.git
+CIAO_FORK_REF ?= f5b60dbdfb7cbea6de19e9d87266490317f53965
 CIAO_DIR ?= deps/ciao
 CIAO_BIN ?= $(CIAO_DIR)/build/bin
 
-ciao-setup: ### Recover the pinned Ciao + CiaoPP distribution into deps/ciao. Every bundle and its exact upstream ref is listed in deps/ciao/CIAO-PINS.md; only ciao-lang/ciao carries tags upstream, so the rest are pinned by commit.
-	@git submodule update --init --recursive $(CIAO_DIR)
+ciao-setup: ### Recover the pinned Ciao + CiaoPP distribution into deps/ciao. Clones CIAO_FORK_URL at CIAO_FORK_REF on demand: it is a development dependency, so it is deliberately not a submodule and no ordinary clone or CI run fetches it. Every bundle and its exact upstream ref is listed in deps/ciao/CIAO-PINS.md.
+	@[ -e $(CIAO_DIR)/.git ] || git clone --quiet $(CIAO_FORK_URL) $(CIAO_DIR) || { \
+	  echo "ciao-setup: cannot clone $(CIAO_FORK_URL) -- it is a private fork;" >&2; \
+	  echo "  set CIAO_FORK_URL to a reachable remote, or ask for access." >&2; exit 1; }
+	@cd $(CIAO_DIR) && git fetch --quiet origin $(CIAO_FORK_REF) 2>/dev/null || true
+	@cd $(CIAO_DIR) && git checkout --quiet $(CIAO_FORK_REF) || { \
+	  echo "ciao-setup: $(CIAO_FORK_REF) not present in $(CIAO_DIR)" >&2; exit 1; }
+	@echo "ciao-setup: deps/ciao at $(CIAO_FORK_REF)"
 
 ciao-build: ciao-setup ### Build Ciao and CiaoPP inside deps/ciao/build. Writes nothing outside the repository and does not touch any instance already installed elsewhere. Fails three ways: a non-zero exit, a missing binary, or any error the log reports without setting the exit status -- a bundle dropped for a missing dependency and a file whose compilation aborts both leave the build reporting success.
 	@cd $(CIAO_DIR) && ./ciao-boot.sh local-install > ../../var/log/ciao-build.log 2>&1
