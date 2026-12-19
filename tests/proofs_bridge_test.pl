@@ -1,5 +1,6 @@
 :- module(proofs_bridge_test, [run_test/0]).
 
+:- use_module(library(charsio)).
 :- use_module(library(format)).
 :- use_module(library(lists)).
 
@@ -79,6 +80,7 @@ corpus_html("<head><meta charset=\"utf-8\"><link rel=\"canonical\" href=\"https:
 corpus_html("<head><meta http-equiv=\"refresh\" content=\"0;url=https://www.humanite.fr/medias/algerie\"><link rel=\"canonical\" href=\"https://l.humanite.fr/AXQ\"></head>").
 corpus_html("<head><meta property=\"og:url\" content=\"https://vert.eco/articles/le-sujet\"></head>").
 corpus_html("<head><title>rien</title></head>").
+
 
 %% agree_chars(+Label, +Shipped, +MirrorCodes)
 agree_chars(Label, Shipped, MirrorCodes) :-
@@ -353,6 +355,7 @@ run_test :-
     length(Outcomes, OutcomeCount),
     check_answers(Outcomes),
     format("[ok] answer_of_outcome/2 agrees with its mirror on ~d outcomes~n", [OutcomeCount]),
+
 
     format("[OK] proofs_bridge_test passed~n", []),
     halt(0).

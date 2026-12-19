@@ -37,6 +37,9 @@ state by the underlying client.pl handlers.
 :- use_module('../../../../../infrastructure/link/unfurl', [
     expand_text/3
 ]).
+:- use_module('../../../../../facet_text', [
+    text_with_whole_addresses/3
+]).
 :- use_module('../../../../../infrastructure/repository/repository_publication', [
     insert/3
 ]).
@@ -195,7 +198,15 @@ insert_record_args(
     assoc_optional(repostCount, FeedPost, RepostCount, 0),
 
     assoc_required(record, FeedPost, Record),
-    assoc_required(text, Record, Text),
+    assoc_required(text, Record, CutText),
+    % A long address reaches us twice: cut short for display in the text, and
+    % whole in the record's facets, with the byte range it occupies. Only the
+    % text was ever stored, so the tail was dropped at the door and 18,523
+    % addresses had to be read back out of the status documents afterwards.
+    % The facets are in hand right here, so the whole address goes in now.
+    % A post with no facets, or facets we do not recognise, keeps its text.
+    assoc_optional(facets, Record, Facets, []),
+    text_with_whole_addresses(CutText, Facets, Text),
     assoc_required(createdAt, Record, CreatedAt),
 
     assoc_required(uri, FeedPost, URI),

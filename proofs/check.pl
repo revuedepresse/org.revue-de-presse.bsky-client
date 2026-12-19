@@ -45,6 +45,9 @@ check_all :-
     compile_gr($(proofs)/kernel/recogniser),
     check($(proofs)/kernel/recogniser),
     compile_gr($(proofs)/kernel/planner),
-    check($(proofs)/kernel/planner).
+    check($(proofs)/kernel/planner),
+    check($(proofs)/kernel/arithmetic),
+    compile_gr($(proofs)/kernel/facets),
+    check($(proofs)/kernel/facets).
 
 :- initialization(main_proofs).

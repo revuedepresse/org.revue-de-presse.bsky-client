@@ -152,6 +152,24 @@ test-record-links: ### The record shapes a post's own link has to be told apart 
 links-expand-day: ### Expand the shortened links of a day before it is ranked (DAY=YYYY-MM-DD, default yesterday)
 	@/bin/bash -c '. fun.sh && links__expand_day "$(DAY)"'
 
+test-facet-laws: ## Check the facet laws by enumeration
+	@scryer-prolog ./tests/facet_laws_enumeration_test.pl -g 'run_test' < /dev/null
+
+test-facet-text: ### Pure: the whole address replaces the cut one, by the byte range the facet names
+	@scryer-prolog ./tests/facet_text_test.pl -g 'run_test' < /dev/null
+
+test-ingest-whole-address: ### Pure: the collector stores the whole address, so no later pass has to recover it
+	@scryer-prolog ./tests/ingest_whole_address_test.pl -g 'run_test' < /dev/null
+
+harvest-cut-addresses: ### Pair the addresses Bluesky cut short with the whole ones in the facets stored beside them (DAYS=500). Reads only; prints a map on stdout
+	@python3 -I ./var/harvest-cut-addresses.py "$(or $(DAYS),500)"
+
+test-harvest-cut-addresses: ### Pure: which cut addresses the facets can settle, and which are refused rather than guessed
+	@python3 -I ./tests/cut_addresses_harvest_test.py
+
+test-cut-addresses: ### Pure: the ranking-file rewriter reaches addresses Bluesky cut short, in every spelling the served files use
+	@python3 -I ./tests/cut_addresses_rewrite_test.py
+
 test-proofs-bridge: ### The obligation the proofs rest on: the LPTP mirrors answer what the shipped modules answer
 	@scryer-prolog ./tests/proofs_bridge_test.pl -g 'run_test'
 
@@ -393,8 +411,18 @@ proofs-setup: ### Clone and build the LPTP proof checker into tmp/lptp (does not
 # never finalised, so its lemmas are not checked at all and nothing is reported
 # about them -- silence from a file that was never opened is indistinguishable
 # from silence from a file that passed, unless the o.k. lines are counted.
+project-facet-core: ## Regenerate proofs/kernel/facets.pl from src/facet_text.pl
+	@./var/project-facet-core.sh
+	@echo "project-facet-core: proofs/kernel/facets.pl regenerated from src/facet_text.pl."
+
 check-proofs: proofs-setup ### Machine-check every proof file listed in proofs/check.pl (log in proofs/check.log)
 	@mkdir -p proofs/latex
+	@./var/project-facet-core.sh proofs/kernel/facets.projected
+	@diff -u proofs/kernel/facets.pl proofs/kernel/facets.projected > /dev/null || { \
+	  echo "check-proofs: proofs/kernel/facets.pl is NOT the projection of src/facet_text.pl -- the laws below would be about a file nothing ships. Run 'make project-facet-core' and re-check the proofs." >&2; \
+	  diff -u proofs/kernel/facets.pl proofs/kernel/facets.projected >&2 || true; \
+	  rm -f proofs/kernel/facets.projected; exit 1; }
+	@rm -f proofs/kernel/facets.projected
 	@export LPTP_ROOT_DIR=$$(cd $(LPTP_DIR) && pwd) && \
 	  export PROOFS_DIR=$$(pwd)/proofs && \
 	  $(SCRYER) -g "consult('$(LPTP_DIR)/src/lptp.pl'),consult('proofs/check.pl')" -g halt 2>&1 | tee proofs/check.log

@@ -115,11 +115,13 @@ send_request(ParamValue, ResponsePairs, StatusCode) :-
         writeln(endpoint: Endpoint, true),
         once(open_or_throw(Endpoint, Stream, Options, ResponseHeaders)).
 
+    % One request, whatever the outcome. The second clause throws outright
+    % instead of asking http_open/3 again whether the first one failed; once/1
+    % at the call site is what keeps it unreachable once a request succeeded.
     open_or_throw(Endpoint, Stream, Options, ResponseHeaders) :-
         http_open(Endpoint, Stream, Options),
         writeln(response_headers: ResponseHeaders).
     open_or_throw(Endpoint, _Stream, Options, _ResponseHeaders) :-
-        \+ http_open(Endpoint, _, Options),
         throw(failed_http_request(Endpoint, Options)).
 
 %% app__bsky__actor__getProfile(+ParamValue, -Props).

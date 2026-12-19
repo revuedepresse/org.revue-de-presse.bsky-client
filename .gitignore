@@ -17,3 +17,4 @@ proofs/check.log
 proofs/latex/
 proofs/kernel/*.gr
 proofs/kernel/*.thm
+proofs/kernel/facets.projected
