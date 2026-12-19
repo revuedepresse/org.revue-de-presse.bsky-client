@@ -20,7 +20,6 @@
     shortened_urls_in_text/2,
     urls_in_text/2
 ]).
-:- use_module('../src/facet_text', [text_with_whole_addresses/3]).
 
 % The mirror is plain Prolog with no module directive — compile_gr/1 reads it
 % that way — so it is consulted at run time and its predicates are called in
@@ -82,152 +81,6 @@ corpus_html("<head><meta http-equiv=\"refresh\" content=\"0;url=https://www.huma
 corpus_html("<head><meta property=\"og:url\" content=\"https://vert.eco/articles/le-sujet\"></head>").
 corpus_html("<head><title>rien</title></head>").
 
-
-/*
-The facet substitution, src/facet_text.pl against proofs/kernel/facets.pl.
-
-A post is written here as its pieces, and the byte offsets a facet would
-carry are computed from them, so a fixture cannot claim a range it does
-not occupy. Both sides then get the same post: the shipped predicate as
-text and a facet list, the mirror as a byte list and a list of
-replacements ordered from the last to the first -- which is the ordering
-facets:apply:prefix:stable assumes and by_descending_start/2 produces.
-
-Two translations are allowed and no others, both named in facets.pl's
-header: a text as its UTF-8 bytes, which is a conversion the shipped
-predicate itself performs, and an offset as a Peano numeral.
-*/
-
-bridge_facet(Start, End, Uri, Facet) :-
-    Facet = pairs([
-        string("features")-list([
-            pairs([
-                string("$type")-string("app.bsky.richtext.facet#link"),
-                string("uri")-string(Uri)
-            ])
-        ]),
-        string("index")-pairs([
-            string("byteEnd")-number(End),
-            string("byteStart")-number(Start)
-        ])
-    ]).
-
-bridge_mention(Start, End, Facet) :-
-    Facet = pairs([
-        string("features")-list([
-            pairs([
-                string("$type")-string("app.bsky.richtext.facet#mention"),
-                string("did")-string("did:plc:somebody")
-            ])
-        ]),
-        string("index")-pairs([
-            string("byteEnd")-number(End),
-            string("byteStart")-number(Start)
-        ])
-    ]).
-
-% A post carrying one cut address.
-corpus_post([text("Pour lire notre enquete "),
-             link("https://www.youtube.com/watch?v=X0HYRAfeD6...",
-                  "https://www.youtube.com/watch?v=X0HYRAfeD6o&t=1234s")]).
-
-% The same, behind accented text: every offset past the accents is a byte
-% offset and not a character one.
-corpus_post([text("Pour lire notre enquête sur la forêt 👉 "),
-             link("https://rue89bordeaux.com/2025/11/une-enq...",
-                  "https://rue89bordeaux.com/2025/11/une-enquete-au-long-cours/")]).
-
-% Two cut addresses in one post: the case the ordering exists for.
-corpus_post([text("À lire : "),
-             link("https://www.youtube.com/watch?v=X0HYRAfeD6...",
-                  "https://www.youtube.com/watch?v=X0HYRAfeD6o&t=1234s"),
-             text(" et aussi "),
-             link("https://rue89bordeaux.com/2025/11/une-enq...",
-                  "https://rue89bordeaux.com/2025/11/une-enquete-au-long-cours/")]).
-
-% A mention alongside a link: a facet with no uri is a replacement neither
-% side makes.
-corpus_post([mention("@mediapart.fr"),
-             text(" écrit : "),
-             link("https://rue89bordeaux.com/2025/11/une-enq...",
-                  "https://rue89bordeaux.com/2025/11/une-enquete-au-long-cours/")]).
-
-% The commonest post of all: nothing to replace.
-corpus_post([text("rien à étendre ici")]).
-
-bridge_byte_length(Chars, Length) :-
-    chars_utf8bytes(Chars, Bytes),
-    length(Bytes, Length).
-
-piece_chars(text(Chars), Chars).
-piece_chars(mention(Chars), Chars).
-piece_chars(link(Cut, _Whole), Cut).
-
-post_text([], []).
-post_text([Piece|Rest], Text) :-
-    piece_chars(Piece, Chars),
-    post_text(Rest, More),
-    append(Chars, More, Text).
-
-% The ranges each piece occupies, in the order they occur.
-post_spans([], _Start, []).
-post_spans([text(Chars)|Rest], Start, Spans) :-
-    bridge_byte_length(Chars, Length),
-    Next is Start + Length,
-    post_spans(Rest, Next, Spans).
-post_spans([mention(Chars)|Rest], Start, [mention(Start, End)|Spans]) :-
-    bridge_byte_length(Chars, Length),
-    End is Start + Length,
-    post_spans(Rest, End, Spans).
-post_spans([link(Cut, Whole)|Rest], Start, [link(Start, End, Whole)|Spans]) :-
-    bridge_byte_length(Cut, Length),
-    End is Start + Length,
-    post_spans(Rest, End, Spans).
-
-span_facet(mention(Start, End), Facet) :-
-    bridge_mention(Start, End, Facet).
-span_facet(link(Start, End, Uri), Facet) :-
-    bridge_facet(Start, End, Uri, Facet).
-
-% The offset translation facets.pl's header declares.
-peano_of(0, 0).
-peano_of(N, s(P)) :-
-    N > 0,
-    M is N - 1,
-    peano_of(M, P).
-
-% A mention yields no replacement, exactly as the shipped feature_uri/2
-% finds no uri in one.
-span_replacements(mention(_Start, _End), []).
-span_replacements(link(Start, End, Uri), [r(PStart, PLength, UriBytes)]) :-
-    peano_of(Start, PStart),
-    Length is End - Start,
-    peano_of(Length, PLength),
-    chars_utf8bytes(Uri, UriBytes).
-
-replacements_of([], []).
-replacements_of([Span|Spans], Replacements) :-
-    span_replacements(Span, Here),
-    replacements_of(Spans, Rest),
-    append(Here, Rest, Replacements).
-
-check_facet_posts([]).
-check_facet_posts([Pieces|Rest]) :-
-    post_text(Pieces, Text),
-    post_spans(Pieces, 0, Spans),
-    maplist(span_facet, Spans, Facets),
-    text_with_whole_addresses(Text, list(Facets), Shipped),
-    chars_utf8bytes(Shipped, ShippedBytes),
-    chars_utf8bytes(Text, TextBytes),
-    reverse(Spans, Descending),
-    replacements_of(Descending, Replacements),
-    (   user:k_apply_each(Replacements, TextBytes, MirrorBytes)
-    ->  true
-    ;   format("[KO] k_apply_each/3 found no answer for a post~n", []), halt(1) ),
-    (   ShippedBytes == MirrorBytes
-    ->  true
-    ;   format("[KO] text_with_whole_addresses/3 disagrees with its mirror~n  shipped ~q~n  mirror  ~q~n", [ShippedBytes, MirrorBytes]), halt(1) ),
-    check_facet_posts(Rest).
 
 %% agree_chars(+Label, +Shipped, +MirrorCodes)
 agree_chars(Label, Shipped, MirrorCodes) :-
@@ -455,7 +308,6 @@ corpus_outcome([
 run_test :-
     consult('proofs/kernel/recogniser'),
     consult('proofs/kernel/planner'),
-    consult('proofs/kernel/facets'),
     % The hand-written shapes, then every redirector host production uses and
     % the destinations the services handed back — generated from the collected
     % links rather than imagined.
@@ -504,10 +356,6 @@ run_test :-
     check_answers(Outcomes),
     format("[ok] answer_of_outcome/2 agrees with its mirror on ~d outcomes~n", [OutcomeCount]),
 
-    findall(Pieces, corpus_post(Pieces), Posts),
-    length(Posts, PostCount),
-    check_facet_posts(Posts),
-    format("[ok] text_with_whole_addresses/3 agrees with its mirror on ~d posts~n", [PostCount]),
 
     format("[OK] proofs_bridge_test passed~n", []),
     halt(0).

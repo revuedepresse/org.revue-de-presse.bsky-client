@@ -149,6 +149,9 @@ import-link-expansions: ### Turn a resolver's findings into publication_link ups
 links-expand-day: ### Expand the shortened links of a day before it is ranked (DAY=YYYY-MM-DD, default yesterday)
 	@/bin/bash -c '. fun.sh && links__expand_day "$(DAY)"'
 
+test-facet-laws: ## Check the facet laws by enumeration
+	@scryer-prolog ./tests/facet_laws_enumeration_test.pl -g 'run_test' < /dev/null
+
 test-facet-text: ### Pure: the whole address replaces the cut one, by the byte range the facet names
 	@scryer-prolog ./tests/facet_text_test.pl -g 'run_test' < /dev/null
 
@@ -405,8 +408,18 @@ proofs-setup: ### Clone and build the LPTP proof checker into tmp/lptp (does not
 # never finalised, so its lemmas are not checked at all and nothing is reported
 # about them -- silence from a file that was never opened is indistinguishable
 # from silence from a file that passed, unless the o.k. lines are counted.
+project-facet-core: ## Regenerate proofs/kernel/facets.pl from src/facet_text.pl
+	@./var/project-facet-core.sh
+	@echo "project-facet-core: proofs/kernel/facets.pl regenerated from src/facet_text.pl."
+
 check-proofs: proofs-setup ### Machine-check every proof file listed in proofs/check.pl (log in proofs/check.log)
 	@mkdir -p proofs/latex
+	@./var/project-facet-core.sh proofs/kernel/facets.projected
+	@diff -u proofs/kernel/facets.pl proofs/kernel/facets.projected > /dev/null || { \
+	  echo "check-proofs: proofs/kernel/facets.pl is NOT the projection of src/facet_text.pl -- the laws below would be about a file nothing ships. Run 'make project-facet-core' and re-check the proofs." >&2; \
+	  diff -u proofs/kernel/facets.pl proofs/kernel/facets.projected >&2 || true; \
+	  rm -f proofs/kernel/facets.projected; exit 1; }
+	@rm -f proofs/kernel/facets.projected
 	@export LPTP_ROOT_DIR=$$(cd $(LPTP_DIR) && pwd) && \
 	  export PROOFS_DIR=$$(pwd)/proofs && \
 	  $(SCRYER) -g "consult('$(LPTP_DIR)/src/lptp.pl'),consult('proofs/check.pl')" -g halt 2>&1 | tee proofs/check.log

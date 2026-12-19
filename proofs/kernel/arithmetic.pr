@@ -1,0 +1,57 @@
+/* The arithmetic LPTP does not derive, stated as axioms rather than assumed in
+   silence.
+
+   proofs/kernel/facets.pl is a projection of the core of src/facet_text.pl,
+   which counts byte offsets with `is/2`, `<` and `=<` -- integers, as the
+   module ships them, not the unary numerals a mirror would be free to invent.
+   LPTP knows those three as builtins but derives nothing about them, so the
+   facts the facet proofs lean on are listed here.
+
+   These are ASSUMPTIONS. They are the price of proving the shipped text
+   instead of a transcription of it, and they are written down so the price is
+   inspectable: a reader can check each line against what Prolog's `is/2`, `<`
+   and `=<` actually do, which is not something a reader can do for a
+   transcription. proofs/obligations.tsv records the dependency, and
+   proofs/README.md says what is being traded for what.
+
+   Each one is guarded by integerhood, because `<` on a non-number raises
+   rather than failing, and an unguarded `fails ?x < ?x` would be false. */
+
+:- initialize.
+:- thm_file($(proofs)/kernel/arithmetic).
+:- tex_file($(proofs)/latex/kernel_arithmetic).
+
+/* A comparison that succeeded was a comparison of two integers. */
+:- axiom(less:integer,
+all [x, y]: succeeds ?x < ?y => succeeds integer(?x) & succeeds integer(?y)
+).
+
+/* Nothing is less than itself. This is what tells a base case from a step:
+   facet_split/4's first clause needs the offset to be 0 and its second needs
+   0 < Offset, and without irreflexivity both branches of the completion stay
+   open. */
+:- axiom(less:irreflexive,
+all x: succeeds integer(?x) => fails ?x < ?x
+).
+
+/* Evaluation is deterministic, so `M is N - 1` names one M. */
+:- axiom((is):function,
+all [x1, x2, y]: succeeds ?x1 is ?y & succeeds ?x2 is ?y => ?x1 = ?x2
+).
+
+/* A strict comparison composes with a weak one the other way round too. This
+   is what tells the base case from the step in facets:split:le:extends: an
+   offset cannot be both above zero and at or below it. */
+:- axiom(less:leq:transitive,
+all [x, y, z]: succeeds ?x < ?y & succeeds ?y =< ?z => succeeds ?x < ?z
+).
+
+/* Taking one off both sides of a weak comparison keeps it. facet_split/4
+   counts down by one, so relating two splits of the same list means relating
+   their predecessors. */
+:- axiom((is):predecessor:monotone,
+all [x, y, x1, y1]: succeeds ?x =< ?y & succeeds ?x1 is ?x - 1 &
+ succeeds ?y1 is ?y - 1 => succeeds ?x1 =< ?y1
+).
+
+:- bye(arithmetic).
