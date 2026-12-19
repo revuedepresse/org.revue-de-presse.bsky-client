@@ -149,11 +149,13 @@ send_request(Session, Params, AnchorIn, AnchorOut, ResponsePairs, StatusCode) :-
         writeln([endpoint|[Endpoint]], true),
         once(submit_open_or_throw(Endpoint, Stream, Options, ResponseHeaders)).
 
+    % One request, whatever the outcome. The second clause throws outright
+    % instead of asking http_open/3 again whether the first one failed; once/1
+    % at the call site is what keeps it unreachable once a request succeeded.
     submit_open_or_throw(Endpoint, Stream, Options, ResponseHeaders) :-
         http_open(Endpoint, Stream, Options),
         writeln(response_headers: ResponseHeaders).
     submit_open_or_throw(Endpoint, _Stream, Options, _ResponseHeaders) :-
-        \+ http_open(Endpoint, _, Options),
         throw(failed_http_request(Endpoint, Options)).
 
 resolve_endpoint(actor(ParamValue)-cursor(Cursor), OperationId, ParamName, ParamValue, Endpoint) :-
