@@ -1,7 +1,7 @@
 # Machine-checked proofs of the link handling
 
-Sixteen of the twenty-two laws in `obligations.tsv` are proven and machine-
-checked; five are partial and one is open. The checker's own verdict is
+Eighteen of the twenty-three laws in `obligations.tsv` are proven and machine-
+checked; the remaining five are partial and none is open. The checker's own verdict is
 reproduced, not committed: `make check-proofs` writes it to `proofs/check.log`, which is
 generated and ignored, as are the `.gr` and `.thm` files LPTP compiles and
 the LaTeX it renders under `proofs/latex/`. Run it to see `recogniser o.k.`,
@@ -77,9 +77,21 @@ marker, and `make check-proofs` regenerates the projection and refuses to pass
 if it differs from the committed `facets.pl` by one character. The subject of
 those proofs is therefore the text the collector ships, and `P4` does not apply
 to them. What they owe instead is `P5`: LPTP proves nothing about arithmetic, so
-`kernel/arithmetic.pr` states five axioms about `<`, `=<` and `is/2` -- exactly
-the five the proofs cite, since an axiom nothing uses is assumption surface for
-nothing. Prefer a projection where the code can be written in the
+`kernel/arithmetic.pr` states six axioms about `<`, `=<` and `is/2` -- exactly
+the six the proofs cite, since an axiom nothing uses is assumption surface for
+nothing. LPTP does evaluate GROUND arithmetic, so facts like `fails 128 =< 127`
+need no axiom; the axioms are only for comparisons with a variable in them.
+
+A projection may also carry a proof-only section, `kernel/facets.aux`. Some
+laws cannot be written down without a relation the shipped code has no reason
+to compute -- "every replacement in this list starts at or above m" for `F2`,
+"this byte list is a whole sequence of characters" for `F7`. Defining one in
+`src/` to carry a proof would put dead code in the collector. Defining it here
+does not: these are definitions of NEW predicate symbols, so adding them cannot
+change what is derivable about the shipped ones, and the generator refuses to
+build the mirror if anything in the shipped fragment reaches one of them. That
+check is tested, not merely written: adding a clause for a shipped predicate to
+`facets.aux` makes the generator exit non-zero. Prefer a projection where the code can be written in the
 fragment: a short list of arithmetic axioms a reader can check by eye is a
 smaller debt than an open-ended comparison of two programs.
 
@@ -115,10 +127,13 @@ to be written where no tool can read it as a guarantee.
 - **`chars_utf8bytes/2` round-trips.** It does not, and exhaustive enumeration
   found where: a byte range cutting a two-byte character in half splices
   invalid UTF-8, and decoding substitutes U+FFFD -- 172 of 172 such cases
-  corrupted the post. The module now refuses those ranges (row `F7`), so the
-  round trip holds of every byte list it actually builds, but that refusal is
-  not provable in the core, which treats bytes as opaque and has no notion of
-  a character. The rest of the gap stands as written: The facet laws (`F1`, `F2`, `F4`) are
+  corrupted the post. The module now refuses those ranges, and `F7` proves it
+  does. What is left is the other direction -- that the encoder PRODUCES a
+  whole sequence of characters to begin with -- and that is now row `P6`: still
+  an assumption, since the encoder is a builtin, but a precise one the
+  enumeration checks on every text and uri it generates by running the proofs'
+  own `facet_grouped/1` over the encoder's output. The remainder stands as
+  written: The facet laws (`F1`, `F2`, `F4`) are
   about splicing one list into another, and `proofs/kernel/facets.pl` says
   nothing about what a byte is -- deliberately, because the laws hold of the
   byte list whatever the encoding maps it to. What is therefore not proven is
@@ -135,17 +150,18 @@ to be written where no tool can read it as a guarantee.
   facet whose range is out of order or past the end of the text is dropped by
   a constraint rather than answered about, and the proofs do not set up the
   groundness reasoning that would turn "at most one answer" into "always one".
+- **The whole pass, for a list of any length.** No longer open: `F2` is
+  proven, by giving the mirror a proof-only `facet_starts_at_least/2` rather
+  than giving the collector one. `F6` remains the adjacent case and `F5` the
+  single substitution.
 - **The ordering the facet laws assume is the ordering the module
   produces.** This was the open row `F3`, discharged by reading an insertion
   sort. It is now proven, and not of the sort: the pass refuses any range
   reaching beyond the limit it was offered, and the limit offered to the rest
   of the list is the start of the range just kept
-  (`facets:accept:head:bounded`, `facets:accept:tail`). What remains is the
-  length of the list. `F6` proves that the NEXT accepted range still indexes
-  the bytes Bluesky measured; carrying that down a list of any length needs a
-  relation over the whole list -- "every start here is at or above m" -- and
-  the module has no such predicate. Adding one to carry a proof would put dead
-  code in the collector, so `F2` stays partial and
-  `tests/facet_laws_enumeration_test.pl` closes it by exhaustion for the
-  shapes that occur: 0, 1 and 2 ranges over every pair of offsets, 39111
-  cases, every law holding unconditionally.
+  (`facets:accept:head:bounded`, `facets:accept:tail`). `F6` carries that to
+  the next accepted range, and `F2` down a list of any length.
+  `tests/facet_laws_enumeration_test.pl` remains the check on the parts no
+  proof reaches: 0, 1 and 2 ranges over every pair of offsets, 39111 cases,
+  every law holding unconditionally, plus the encoder's output checked grouped
+  39113 times.

@@ -123,3 +123,63 @@ facet_split(N, [X|Xs], [X|Ps], Rest) :-
 facet_append([], Ys, Ys).
 facet_append([X|Xs], Ys, [X|Zs]) :-
     facet_append(Xs, Ys, Zs).
+
+% ─────────────────────────────────────────────────────────────────────────────
+% Proof-only. Nothing below here ships: src/facet_text.pl neither defines nor
+% calls any of it, and var/project-facet-core.sh refuses to build this file if
+% that stops being true. These are definitions of NEW predicate symbols, so
+% adding them cannot change what is derivable about the shipped ones -- they
+% exist to let a law about the shipped predicates be STATED, where writing it
+% would otherwise need a relation the collector has no reason to compute.
+% ─────────────────────────────────────────────────────────────────────────────
+
+% Every replacement in the list starts at or above Floor. F2's hypothesis:
+% facet_accept/3 is what establishes it (see F3), and the collector never needs
+% to compute it, so it lives here rather than in the module.
+facet_starts_at_least(_Floor, []).
+facet_starts_at_least(Floor, [Start-_End-_Uri|Rest]) :-
+    Floor =< Start,
+    facet_starts_at_least(Floor, Rest).
+
+% A continuation byte: the second, third or fourth byte of a multi-byte
+% character. facet_lead/1, in the shipped fragment, is exactly every OTHER
+% byte, so the two are disjoint and together cover all of them -- which is why
+% a cut landing on a lead byte is a cut between characters. The disjointness is
+% settled by ground arithmetic below, not asserted.
+facet_continuation(Byte) :-
+    128 =< Byte,
+    Byte =< 191.
+
+% How many continuation bytes the character opened by this byte still owes.
+% Bytes 192, 193 and 245 upwards open no character at all and have no clause,
+% so a byte list containing one is not grouped.
+facet_owed(Byte, 0) :-
+    Byte =< 127.
+facet_owed(Byte, 1) :-
+    194 =< Byte,
+    Byte =< 223.
+facet_owed(Byte, 2) :-
+    224 =< Byte,
+    Byte =< 239.
+facet_owed(Byte, 3) :-
+    240 =< Byte,
+    Byte =< 244.
+
+% The structure the boundary guard protects, read one byte at a time. The
+% state is the number of continuation bytes still owed by the character just
+% opened: a byte list is grouped when reading it from a standing start leaves
+% nothing owed at the end. So a continuation byte where nothing is owed, a
+% character left short, or a byte that opens nothing, all fail -- and each of
+% those is a way a cut through a character shows up.
+facet_grouped(Bytes) :-
+    facet_scan(0, Bytes).
+
+facet_scan(0, []).
+facet_scan(0, [Byte|Bytes]) :-
+    facet_owed(Byte, Owed),
+    facet_scan(Owed, Bytes).
+facet_scan(Owed, [Byte|Bytes]) :-
+    0 < Owed,
+    facet_continuation(Byte),
+    Left is Owed - 1,
+    facet_scan(Left, Bytes).

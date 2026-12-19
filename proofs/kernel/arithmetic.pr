@@ -54,4 +54,11 @@ all [x, y, x1, y1]: succeeds ?x =< ?y & succeeds ?x1 is ?x - 1 &
  succeeds ?y1 is ?y - 1 => succeeds ?x1 =< ?y1
 ).
 
+/* Weak comparison composes with itself. Used to rule out a byte being both a
+   lead byte and a continuation byte: 128 =< b =< 127 reduces to 128 =< 127,
+   which LPTP refutes by evaluation, no axiom needed. */
+:- axiom(leq:transitive,
+all [x, y, z]: succeeds ?x =< ?y & succeeds ?y =< ?z => succeeds ?x =< ?z
+).
+
 :- bye(arithmetic).

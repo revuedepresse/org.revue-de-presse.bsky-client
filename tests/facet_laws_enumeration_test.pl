@@ -207,7 +207,47 @@ answer(Text, Facets, Out) :-
     ->  true
     ;   format("[KO] no answer for ~q with ~q~n", [Text, Facets]),
         halt(1)
+    ),
+    law_encoder_grouped(Text),
+    law_no_replacement_char(Text, Facets, Out).
+
+%% law_encoder_grouped(+Text)
+%
+% The assumption F7 rests on, checked instead of trusted. facet_grouped/1 is
+% the proofs' own relation, read out of proofs/kernel/facets.pl and run here as
+% an oracle: it says a byte list begins at a character boundary and opens no
+% continuation byte it did not lead. The proofs show the module preserves that
+% property; what they cannot show is that chars_utf8bytes/2 establishes it in
+% the first place, because the encoder is a builtin outside anything LPTP
+% reads. So it is asserted of every text this sweep generates.
+law_encoder_grouped(Text) :-
+    chars_utf8bytes(Text, Bytes),
+    (   user:facet_grouped(Bytes)
+    ->  bump(encoder_grouped)
+    ;   format("[KO] the encoder produced bytes that begin mid-character~n  ~q~n",
+               [Bytes]),
+        halt(1)
     ).
+
+%% law_no_replacement_char(+Text, +Facets, +Out)
+%
+% U+FFFD is what decoding leaves behind where the bytes were not a character,
+% and it is how the byte-splitting bug showed itself: the text came back with
+% EF BF BD in place of the half character the splice had made. A post may only
+% carry one out if it carried one in.
+law_no_replacement_char(Text, Facets, Out) :-
+    bump(no_damage),
+    (   contains_replacement_char(Out),
+        \+ contains_replacement_char(Text)
+    ->  format("[KO] a replacement character appeared where the text had none~n  in  ~q~n  out ~q~n  facets ~q~n",
+               [Text, Out, Facets]),
+        halt(1)
+    ;   true
+    ).
+
+contains_replacement_char(Chars) :-
+    char_code(Char, 0xFFFD),
+    member(Char, Chars).
 
 %% ---- the enumeration ----
 
@@ -305,7 +345,16 @@ sweep(Max) :-
 
 max_chars(3).
 
+% The other half of F7's hypothesis: the uri spliced in must itself begin at a
+% character boundary. These are ASCII, so this passes trivially -- it is here
+% so that it stops passing if the corpus ever grows a uri that does not.
+forall_uri_grouped :-
+    findall(Uri, uri_choice(Uri), Uris),
+    maplist(law_encoder_grouped, Uris).
+
 run_test :-
+    consult('proofs/kernel/facets'),
+    forall_uri_grouped,
     max_chars(Max),
     sweep(Max),
     count(texts, Texts),
@@ -317,6 +366,8 @@ run_test :-
     count(two_conflicting, TwoConflicting),
     count(two_one_usable, TwoOneUsable),
     count(two_refused, TwoRefused),
+    count(encoder_grouped, EncoderGrouped),
+    count(no_damage, NoDamage),
     Total is None + Mentions + OneApplied + OneRefused + TwoSeparated
              + TwoConflicting + TwoOneUsable + TwoRefused,
     format("[ok] ~d texts over {a, e-acute} up to ~d characters~n", [Texts, Max]),
@@ -329,5 +380,9 @@ run_test :-
     format("[ok] ~d conflicting pairs: exactly one applied, whole~n", [TwoConflicting]),
     format("[ok] ~d pairs with one usable range: that one applied alone~n", [TwoOneUsable]),
     format("[ok] ~d pairs with none usable: text unchanged~n", [TwoRefused]),
+    format("[ok] ~d encoder outputs grouped: every byte list the laws assume well formed, is~n",
+           [EncoderGrouped]),
+    format("[ok] ~d outputs free of U+FFFD, which is how a cut character used to show~n",
+           [NoDamage]),
     format("[OK] ~d cases checked, every law held unconditionally~n", [Total]),
     halt(0).

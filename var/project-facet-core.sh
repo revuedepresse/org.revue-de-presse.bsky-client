@@ -9,12 +9,29 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 marker='Below this line: the fragment LPTP reads'
 out="${1:-$repo/proofs/kernel/facets.pl}"
+projected="$(mktemp)"
+trap 'rm -f "$projected"' EXIT
+
+awk -v marker="$marker" '
+  index($0, marker) { found = 1; next }
+  found && /^% ───/ { next }
+  found { print }
+' "$repo/src/facet_text.pl" > "$projected"
+
+# The proof-only section may CALL a shipped predicate; a shipped predicate may
+# never call it. Were that to slip, a lemma could be proven of a core the
+# collector does not run, which is the whole failure this projection exists to
+# rule out -- so it is checked rather than remembered.
+while read -r name; do
+  [ -n "$name" ] || continue
+  if grep -q "\b${name}(" "$projected"; then
+    echo "project-facet-core: ${name} is defined in facets.aux but reached from the shipped fragment of src/facet_text.pl. Proof-only predicates must stay unreachable from what ships." >&2
+    exit 1
+  fi
+done < <(sed -n 's/^\([a-z][A-Za-z0-9_]*\)(.*/\1/p' "$repo/proofs/kernel/facets.aux" | sort -u)
 
 {
   cat "$repo/proofs/kernel/facets.header"
-  awk -v marker="$marker" '
-    index($0, marker) { found = 1; next }
-    found && /^% ───/ { next }
-    found { print }
-  ' "$repo/src/facet_text.pl"
+  cat "$projected"
+  cat "$repo/proofs/kernel/facets.aux"
 } > "$out"

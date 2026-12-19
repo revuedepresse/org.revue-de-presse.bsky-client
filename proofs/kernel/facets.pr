@@ -570,4 +570,506 @@ assume(succeeds facet_accept(?rs, ?limit, ?a) &
  (ex r2: succeeds facet_split(?e2, ?once, ?p, ?r2)))
 ).
 
+/* ════ F2. Every byte below a replacement's start survives the WHOLE pass ════ */
+
+/* The law the module exists for, over a list of any length. It was partial
+   because its hypothesis -- "every replacement in this list starts at or above
+   m" -- is a relation over the whole list, and the collector has no reason to
+   compute one; stating it would have meant shipping a predicate nothing calls.
+   facet_starts_at_least/2 instead lives in the proof-only section of the
+   mirror, which var/project-facet-core.sh keeps unreachable from what ships.
+   It defines a new symbol, so it cannot change what is derivable about the
+   shipped predicates: it only lets the law be written down.
+
+   The induction is over facet_apply_each/3 and each step is one substitution,
+   discharged by F5: the head starts at or above m, so the prefix of length m
+   is where it was afterwards, and the rest of the list still starts at or
+   above m, so the hypothesis survives into the recursive call. F3 is what says
+   facet_accept/3 hands the pass a list this holds of. */
+
+:- lemma(facets:apply:prefix:stable,
+all [rs, bs, out]: succeeds facet_apply_each(?rs, ?bs, ?out) =>
+ (all [m, p, r]: succeeds facet_starts_at_least(?m, ?rs) &
+   succeeds facet_split(?m, ?bs, ?p, ?r) =>
+   (ex r2: succeeds facet_split(?m, ?out, ?p, ?r2))),
+induction(
+ [all [rs, bs, out]: succeeds facet_apply_each(?rs, ?bs, ?out) =>
+   (all [m, p, r]: succeeds facet_starts_at_least(?m, ?rs) &
+     succeeds facet_split(?m, ?bs, ?p, ?r) =>
+     (ex r2: succeeds facet_split(?m, ?out, ?p, ?r2)))],
+ [step([bytes],
+   [],
+   [assume(succeeds facet_starts_at_least(?m, []) &
+      succeeds facet_split(?m, ?bytes, ?p, ?r),
+     [succeeds facet_split(?m, ?bytes, ?p, ?r),
+      (ex r2: succeeds facet_split(?m, ?bytes, ?p, ?r2))],
+     (ex r2: succeeds facet_split(?m, ?bytes, ?p, ?r2)))],
+   all [m, p, r]: succeeds facet_starts_at_least(?m, []) &
+    succeeds facet_split(?m, ?bytes, ?p, ?r) =>
+    (ex r2: succeeds facet_split(?m, ?bytes, ?p, ?r2))),
+  step([start, end, uriBytes, rest, bytes, replaced, once],
+   [all [m, p, r]: succeeds facet_starts_at_least(?m, ?rest) &
+     succeeds facet_split(?m, ?once, ?p, ?r) =>
+     (ex r2: succeeds facet_split(?m, ?replaced, ?p, ?r2)),
+    succeeds facet_splice(?start, ?end, ?uriBytes, ?bytes, ?once),
+    succeeds facet_apply_each(?rest, ?once, ?replaced)],
+   [assume(succeeds facet_starts_at_least(?m, [?start - ?end - ?uriBytes|?rest]) &
+      succeeds facet_split(?m, ?bytes, ?p, ?r),
+     [def succeeds facet_starts_at_least(?m, [?start - ?end - ?uriBytes|?rest])
+        by completion,
+      succeeds ?m =< ?start & succeeds facet_starts_at_least(?m, ?rest),
+      succeeds ?m =< ?start,
+      succeeds facet_starts_at_least(?m, ?rest),
+      succeeds facet_splice(?start, ?end, ?uriBytes, ?bytes, ?once) &
+        succeeds ?m =< ?start & succeeds facet_split(?m, ?bytes, ?p, ?r) =>
+        (ex r2: succeeds facet_split(?m, ?once, ?p, ?r2))
+         by lemma(facets:splice:prefix:stable),
+      succeeds facet_splice(?start, ?end, ?uriBytes, ?bytes, ?once) &
+        succeeds ?m =< ?start & succeeds facet_split(?m, ?bytes, ?p, ?r),
+      (ex r2: succeeds facet_split(?m, ?once, ?p, ?r2)),
+      exist(r2,
+       succeeds facet_split(?m, ?once, ?p, ?r2),
+       [succeeds facet_starts_at_least(?m, ?rest) &
+          succeeds facet_split(?m, ?once, ?p, ?r2) =>
+          (ex r3: succeeds facet_split(?m, ?replaced, ?p, ?r3)),
+        succeeds facet_starts_at_least(?m, ?rest) &
+          succeeds facet_split(?m, ?once, ?p, ?r2),
+        (ex r3: succeeds facet_split(?m, ?replaced, ?p, ?r3))],
+       (ex r3: succeeds facet_split(?m, ?replaced, ?p, ?r3)))],
+     (ex r3: succeeds facet_split(?m, ?replaced, ?p, ?r3)))],
+   all [m, p, r]: succeeds facet_starts_at_least(?m, [?start - ?end - ?uriBytes|?rest]) &
+    succeeds facet_split(?m, ?bytes, ?p, ?r) =>
+    (ex r2: succeeds facet_split(?m, ?replaced, ?p, ?r2)))])
+).
+
+/* ════ F7. A substitution at two boundaries does not break a character ════ */
+
+/* What follows is about facet_grouped/1, facet_scan/2 and facet_owed/2, which
+   live in the proof-only section of the mirror. The shipped core treats a byte
+   as opaque and has no notion of a character, so the property cannot be stated
+   there at all -- but it can be stated ABOUT it, which is what these do.
+
+   facet_scan/2's state is the number of continuation bytes the character just
+   opened still owes, so "grouped" rules out all three ways a cut through a
+   character shows itself: a continuation byte where nothing is owed, a
+   character left short, and a byte that opens no character. The byte list the
+   earlier code built from a half character -- a lead byte followed by an
+   orphaned continuation byte -- is rejected by it, which is the point. */
+
+/* No byte is both a lead byte and a continuation byte. facet_lead/1 ships;
+   facet_continuation/1 is proof-only; between them they cover every byte and
+   overlap nowhere, which is why a cut landing on a lead byte is a cut between
+   characters. Settled by arithmetic -- 128 =< 127 and 192 =< 191 are refuted
+   by evaluation -- rather than asserted. */
+
+:- lemma(facets:lead:continuation:disjoint,
+all [b]: succeeds facet_lead(?b) & succeeds facet_continuation(?b) => ff,
+assume(succeeds facet_lead(?b) & succeeds facet_continuation(?b),
+ [def succeeds facet_continuation(?b) by completion,
+  succeeds 128 =< ?b & succeeds ?b =< 191,
+  succeeds 128 =< ?b,
+  succeeds ?b =< 191,
+  def succeeds facet_lead(?b) by completion,
+  cases([
+   case(succeeds ?b =< 127,
+    [succeeds 128 =< ?b & succeeds ?b =< 127 => succeeds 128 =< 127
+       by axiom(leq:transitive),
+     succeeds 128 =< ?b & succeeds ?b =< 127,
+     succeeds 128 =< 127,
+     fails 128 =< 127,
+     ff]),
+   case(succeeds 192 =< ?b,
+    [succeeds 192 =< ?b & succeeds ?b =< 191 => succeeds 192 =< 191
+       by axiom(leq:transitive),
+     succeeds 192 =< ?b & succeeds ?b =< 191,
+     succeeds 192 =< 191,
+     fails 192 =< 191,
+     ff])],
+   ff)],
+ ff)
+).
+
+/* Cut a readable byte list at a lead byte, or at its end, and the part before
+   the cut is readable from the same state: nothing is left owing, because the
+   byte at the cut opens a character rather than continuing one. Cut one byte
+   later, inside a character, and this fails -- the second branch of each case
+   below is exactly that cut, and it closes by disjointness. */
+
+:- lemma(facets:split:scan:prefix,
+all [n, bs, p, r]: succeeds facet_split(?n, ?bs, ?p, ?r) =>
+ (all st: succeeds facet_scan(?st, ?bs) & succeeds facet_at_boundary(?r) =>
+   succeeds facet_scan(?st, ?p)),
+induction(
+ [all [n, bs, p, r]: succeeds facet_split(?n, ?bs, ?p, ?r) =>
+   (all st: succeeds facet_scan(?st, ?bs) & succeeds facet_at_boundary(?r) =>
+     succeeds facet_scan(?st, ?p))],
+ [step([xs],
+   [],
+   [assume(succeeds facet_scan(?st, ?xs) & succeeds facet_at_boundary(?xs),
+     [def succeeds facet_at_boundary(?xs) by completion,
+      cases([
+       case(?xs = [],
+        [succeeds facet_scan(?st, [])]),
+       case(ex [byte, bs2]: ?xs = [?byte|?bs2] & succeeds facet_lead(?byte),
+        [exist([byte, bs2],
+          ?xs = [?byte|?bs2] & succeeds facet_lead(?byte),
+          [succeeds facet_lead(?byte),
+           succeeds facet_scan(?st, [?byte|?bs2]),
+           def succeeds facet_scan(?st, [?byte|?bs2]) by completion,
+           cases([
+            case(ex owed: ?st = 0 & succeeds facet_owed(?byte, ?owed) &
+               succeeds facet_scan(?owed, ?bs2),
+             [exist(owed,
+               ?st = 0 & succeeds facet_owed(?byte, ?owed) &
+                succeeds facet_scan(?owed, ?bs2),
+               [?st = 0,
+                succeeds facet_scan(0, []),
+                succeeds facet_scan(?st, [])],
+               succeeds facet_scan(?st, []))]),
+            case(ex left: succeeds 0 < ?st & succeeds facet_continuation(?byte) &
+               succeeds ?left is ?st - 1 & succeeds facet_scan(?left, ?bs2),
+             [exist(left,
+               succeeds 0 < ?st & succeeds facet_continuation(?byte) &
+                succeeds ?left is ?st - 1 & succeeds facet_scan(?left, ?bs2),
+               [succeeds facet_continuation(?byte),
+                succeeds facet_lead(?byte) & succeeds facet_continuation(?byte) => ff
+                  by lemma(facets:lead:continuation:disjoint),
+                succeeds facet_lead(?byte) & succeeds facet_continuation(?byte),
+                ff],
+               succeeds facet_scan(?st, []))])],
+            succeeds facet_scan(?st, []))],
+          succeeds facet_scan(?st, []))])],
+       succeeds facet_scan(?st, []))],
+     succeeds facet_scan(?st, []))],
+   all st: succeeds facet_scan(?st, ?xs) & succeeds facet_at_boundary(?xs) =>
+    succeeds facet_scan(?st, [])),
+  step([n, x, xs, ps, rest, m],
+   [all st: succeeds facet_scan(?st, ?xs) & succeeds facet_at_boundary(?rest) =>
+     succeeds facet_scan(?st, ?ps),
+    succeeds 0 < ?n,
+    succeeds ?m is ?n - 1,
+    succeeds facet_split(?m, ?xs, ?ps, ?rest)],
+   [assume(succeeds facet_scan(?st, [?x|?xs]) & succeeds facet_at_boundary(?rest),
+     [succeeds facet_at_boundary(?rest),
+      def succeeds facet_scan(?st, [?x|?xs]) by completion,
+      cases([
+       case(ex owed: ?st = 0 & succeeds facet_owed(?x, ?owed) &
+          succeeds facet_scan(?owed, ?xs),
+        [exist(owed,
+          ?st = 0 & succeeds facet_owed(?x, ?owed) & succeeds facet_scan(?owed, ?xs),
+          [?st = 0,
+           succeeds facet_owed(?x, ?owed),
+           succeeds facet_scan(?owed, ?xs),
+           succeeds facet_scan(?owed, ?xs) & succeeds facet_at_boundary(?rest) =>
+             succeeds facet_scan(?owed, ?ps),
+           succeeds facet_scan(?owed, ?xs) & succeeds facet_at_boundary(?rest),
+           succeeds facet_scan(?owed, ?ps),
+           succeeds facet_scan(0, [?x|?ps]),
+           succeeds facet_scan(?st, [?x|?ps])],
+          succeeds facet_scan(?st, [?x|?ps]))]),
+       case(ex left: succeeds 0 < ?st & succeeds facet_continuation(?x) &
+          succeeds ?left is ?st - 1 & succeeds facet_scan(?left, ?xs),
+        [exist(left,
+          succeeds 0 < ?st & succeeds facet_continuation(?x) &
+           succeeds ?left is ?st - 1 & succeeds facet_scan(?left, ?xs),
+          [succeeds 0 < ?st,
+           succeeds facet_continuation(?x),
+           succeeds ?left is ?st - 1,
+           succeeds facet_scan(?left, ?xs),
+           succeeds facet_scan(?left, ?xs) & succeeds facet_at_boundary(?rest) =>
+             succeeds facet_scan(?left, ?ps),
+           succeeds facet_scan(?left, ?xs) & succeeds facet_at_boundary(?rest),
+           succeeds facet_scan(?left, ?ps),
+           succeeds facet_scan(?st, [?x|?ps])],
+          succeeds facet_scan(?st, [?x|?ps]))])],
+       succeeds facet_scan(?st, [?x|?ps]))],
+     succeeds facet_scan(?st, [?x|?ps]))],
+   all st: succeeds facet_scan(?st, [?x|?xs]) & succeeds facet_at_boundary(?rest) =>
+    succeeds facet_scan(?st, [?x|?ps]))])
+).
+
+/* And the part after the cut is readable from a standing start -- it begins a
+   character rather than resuming one. This is the law facet_usable/3's
+   boundary check was added to satisfy. */
+
+:- lemma(facets:split:grouped:suffix,
+all [n, bs, p, r]: succeeds facet_split(?n, ?bs, ?p, ?r) =>
+ (all st: succeeds facet_scan(?st, ?bs) & succeeds facet_at_boundary(?r) =>
+   succeeds facet_grouped(?r)),
+induction(
+ [all [n, bs, p, r]: succeeds facet_split(?n, ?bs, ?p, ?r) =>
+   (all st: succeeds facet_scan(?st, ?bs) & succeeds facet_at_boundary(?r) =>
+     succeeds facet_grouped(?r))],
+ [step([xs],
+   [],
+   [assume(succeeds facet_scan(?st, ?xs) & succeeds facet_at_boundary(?xs),
+     [def succeeds facet_at_boundary(?xs) by completion,
+      cases([
+       case(?xs = [],
+        [succeeds facet_scan(0, []),
+         succeeds facet_grouped([]),
+         succeeds facet_grouped(?xs)]),
+       case(ex [byte, bs2]: ?xs = [?byte|?bs2] & succeeds facet_lead(?byte),
+        [exist([byte, bs2],
+          ?xs = [?byte|?bs2] & succeeds facet_lead(?byte),
+          [succeeds facet_lead(?byte),
+           succeeds facet_scan(?st, [?byte|?bs2]),
+           def succeeds facet_scan(?st, [?byte|?bs2]) by completion,
+           cases([
+            case(ex owed: ?st = 0 & succeeds facet_owed(?byte, ?owed) &
+               succeeds facet_scan(?owed, ?bs2),
+             [exist(owed,
+               ?st = 0 & succeeds facet_owed(?byte, ?owed) &
+                succeeds facet_scan(?owed, ?bs2),
+               [succeeds facet_owed(?byte, ?owed),
+                succeeds facet_scan(?owed, ?bs2),
+                succeeds facet_scan(0, [?byte|?bs2]),
+                succeeds facet_grouped([?byte|?bs2]),
+                succeeds facet_grouped(?xs)],
+               succeeds facet_grouped(?xs))]),
+            case(ex left: succeeds 0 < ?st & succeeds facet_continuation(?byte) &
+               succeeds ?left is ?st - 1 & succeeds facet_scan(?left, ?bs2),
+             [exist(left,
+               succeeds 0 < ?st & succeeds facet_continuation(?byte) &
+                succeeds ?left is ?st - 1 & succeeds facet_scan(?left, ?bs2),
+               [succeeds facet_continuation(?byte),
+                succeeds facet_lead(?byte) & succeeds facet_continuation(?byte) => ff
+                  by lemma(facets:lead:continuation:disjoint),
+                succeeds facet_lead(?byte) & succeeds facet_continuation(?byte),
+                ff],
+               succeeds facet_grouped(?xs))])],
+            succeeds facet_grouped(?xs))],
+          succeeds facet_grouped(?xs))])],
+       succeeds facet_grouped(?xs))],
+     succeeds facet_grouped(?xs))],
+   all st: succeeds facet_scan(?st, ?xs) & succeeds facet_at_boundary(?xs) =>
+    succeeds facet_grouped(?xs)),
+  step([n, x, xs, ps, rest, m],
+   [all st: succeeds facet_scan(?st, ?xs) & succeeds facet_at_boundary(?rest) =>
+     succeeds facet_grouped(?rest),
+    succeeds 0 < ?n,
+    succeeds ?m is ?n - 1,
+    succeeds facet_split(?m, ?xs, ?ps, ?rest)],
+   [assume(succeeds facet_scan(?st, [?x|?xs]) & succeeds facet_at_boundary(?rest),
+     [succeeds facet_at_boundary(?rest),
+      def succeeds facet_scan(?st, [?x|?xs]) by completion,
+      cases([
+       case(ex owed: ?st = 0 & succeeds facet_owed(?x, ?owed) &
+          succeeds facet_scan(?owed, ?xs),
+        [exist(owed,
+          ?st = 0 & succeeds facet_owed(?x, ?owed) & succeeds facet_scan(?owed, ?xs),
+          [succeeds facet_scan(?owed, ?xs),
+           succeeds facet_scan(?owed, ?xs) & succeeds facet_at_boundary(?rest) =>
+             succeeds facet_grouped(?rest),
+           succeeds facet_scan(?owed, ?xs) & succeeds facet_at_boundary(?rest),
+           succeeds facet_grouped(?rest)],
+          succeeds facet_grouped(?rest))]),
+       case(ex left: succeeds 0 < ?st & succeeds facet_continuation(?x) &
+          succeeds ?left is ?st - 1 & succeeds facet_scan(?left, ?xs),
+        [exist(left,
+          succeeds 0 < ?st & succeeds facet_continuation(?x) &
+           succeeds ?left is ?st - 1 & succeeds facet_scan(?left, ?xs),
+          [succeeds facet_scan(?left, ?xs),
+           succeeds facet_scan(?left, ?xs) & succeeds facet_at_boundary(?rest) =>
+             succeeds facet_grouped(?rest),
+           succeeds facet_scan(?left, ?xs) & succeeds facet_at_boundary(?rest),
+           succeeds facet_grouped(?rest)],
+          succeeds facet_grouped(?rest))])],
+       succeeds facet_grouped(?rest))],
+     succeeds facet_grouped(?rest))],
+   all st: succeeds facet_scan(?st, [?x|?xs]) & succeeds facet_at_boundary(?rest) =>
+    succeeds facet_grouped(?rest))])
+).
+
+/* Joining a byte list that starts a character to one that is readable leaves a
+   readable list: the join owes nothing, because the first list ran out exactly
+   at a character end. Applied twice, this carries prefix ++ uri ++ suffix. */
+
+:- lemma(facets:append:scan,
+all [xs, ys, zs]: succeeds facet_append(?xs, ?ys, ?zs) =>
+ (all st: succeeds facet_scan(?st, ?xs) & succeeds facet_grouped(?ys) =>
+   succeeds facet_scan(?st, ?zs)),
+induction(
+ [all [xs, ys, zs]: succeeds facet_append(?xs, ?ys, ?zs) =>
+   (all st: succeeds facet_scan(?st, ?xs) & succeeds facet_grouped(?ys) =>
+     succeeds facet_scan(?st, ?zs))],
+ [step([ys],
+   [],
+   [assume(succeeds facet_scan(?st, []) & succeeds facet_grouped(?ys),
+     [succeeds facet_grouped(?ys),
+      def succeeds facet_scan(?st, []) by completion,
+      ?st = 0,
+      def succeeds facet_grouped(?ys) by completion,
+      succeeds facet_scan(0, ?ys),
+      succeeds facet_scan(?st, ?ys)],
+     succeeds facet_scan(?st, ?ys))],
+   all st: succeeds facet_scan(?st, []) & succeeds facet_grouped(?ys) =>
+    succeeds facet_scan(?st, ?ys)),
+  step([x, xs, ys, zs],
+   [all st: succeeds facet_scan(?st, ?xs) & succeeds facet_grouped(?ys) =>
+     succeeds facet_scan(?st, ?zs),
+    succeeds facet_append(?xs, ?ys, ?zs)],
+   [assume(succeeds facet_scan(?st, [?x|?xs]) & succeeds facet_grouped(?ys),
+     [succeeds facet_grouped(?ys),
+      def succeeds facet_scan(?st, [?x|?xs]) by completion,
+      cases([
+       case(ex owed: ?st = 0 & succeeds facet_owed(?x, ?owed) &
+          succeeds facet_scan(?owed, ?xs),
+        [exist(owed,
+          ?st = 0 & succeeds facet_owed(?x, ?owed) & succeeds facet_scan(?owed, ?xs),
+          [?st = 0,
+           succeeds facet_owed(?x, ?owed),
+           succeeds facet_scan(?owed, ?xs),
+           succeeds facet_scan(?owed, ?xs) & succeeds facet_grouped(?ys) =>
+             succeeds facet_scan(?owed, ?zs),
+           succeeds facet_scan(?owed, ?xs) & succeeds facet_grouped(?ys),
+           succeeds facet_scan(?owed, ?zs),
+           succeeds facet_scan(0, [?x|?zs]),
+           succeeds facet_scan(?st, [?x|?zs])],
+          succeeds facet_scan(?st, [?x|?zs]))]),
+       case(ex left: succeeds 0 < ?st & succeeds facet_continuation(?x) &
+          succeeds ?left is ?st - 1 & succeeds facet_scan(?left, ?xs),
+        [exist(left,
+          succeeds 0 < ?st & succeeds facet_continuation(?x) &
+           succeeds ?left is ?st - 1 & succeeds facet_scan(?left, ?xs),
+          [succeeds 0 < ?st,
+           succeeds facet_continuation(?x),
+           succeeds ?left is ?st - 1,
+           succeeds facet_scan(?left, ?xs),
+           succeeds facet_scan(?left, ?xs) & succeeds facet_grouped(?ys) =>
+             succeeds facet_scan(?left, ?zs),
+           succeeds facet_scan(?left, ?xs) & succeeds facet_grouped(?ys),
+           succeeds facet_scan(?left, ?zs),
+           succeeds facet_scan(?st, [?x|?zs])],
+          succeeds facet_scan(?st, [?x|?zs]))])],
+       succeeds facet_scan(?st, [?x|?zs]))],
+     succeeds facet_scan(?st, [?x|?zs]))],
+   all st: succeeds facet_scan(?st, [?x|?xs]) & succeeds facet_grouped(?ys) =>
+    succeeds facet_scan(?st, [?x|?zs]))])
+).
+
+/* F7, the statement itself. A substitution the module accepts does not break a
+   character.
+
+   facet_usable/3 is what makes the difference: it is the predicate that walks
+   to both offsets and insists each lands on a lead byte or at the end of the
+   text. Given that, and a uri that is itself whole, the three pieces the splice
+   builds each start a character and each end one, and so does the result.
+
+   The remaining hypothesis is that the two byte lists were whole to begin
+   with. That is the encoder's business, and chars_utf8bytes/2 is a builtin
+   outside anything LPTP reads, so it stays an assumption -- a precise one, and
+   one tests/facet_laws_enumeration_test.pl now checks on every text and uri it
+   generates by running facet_grouped/1 over the encoder's output. */
+
+:- lemma(facets:splice:grouped,
+all [n, e, u, bs, out]: succeeds facet_grouped(?bs) & succeeds facet_grouped(?u) &
+ succeeds facet_usable(?n, ?e, ?bs) & succeeds facet_splice(?n, ?e, ?u, ?bs, ?out) =>
+ succeeds facet_grouped(?out),
+assume(succeeds facet_grouped(?bs) & succeeds facet_grouped(?u) &
+  succeeds facet_usable(?n, ?e, ?bs) & succeeds facet_splice(?n, ?e, ?u, ?bs, ?out),
+ [succeeds facet_grouped(?bs),
+  succeeds facet_grouped(?u),
+  succeeds facet_usable(?n, ?e, ?bs),
+  succeeds facet_splice(?n, ?e, ?u, ?bs, ?out),
+  def succeeds facet_grouped(?bs) by completion,
+  succeeds facet_scan(0, ?bs),
+  def succeeds facet_usable(?n, ?e, ?bs) by completion,
+  exist([uPrefix, uRest, uLength, uCut, uSuffix],
+   succeeds 0 =< ?n & succeeds ?n < ?e &
+    succeeds facet_split(?n, ?bs, ?uPrefix, ?uRest) &
+    succeeds facet_at_boundary(?uRest) &
+    succeeds ?uLength is ?e - ?n &
+    succeeds facet_split(?uLength, ?uRest, ?uCut, ?uSuffix) &
+    succeeds facet_at_boundary(?uSuffix),
+   [succeeds facet_split(?n, ?bs, ?uPrefix, ?uRest),
+    succeeds facet_at_boundary(?uRest),
+    succeeds ?uLength is ?e - ?n,
+    succeeds facet_split(?uLength, ?uRest, ?uCut, ?uSuffix),
+    succeeds facet_at_boundary(?uSuffix),
+    def succeeds facet_splice(?n, ?e, ?u, ?bs, ?out) by completion,
+    exist([sPrefix, sRest, sLength, sCut, sSuffix, sHead],
+     succeeds facet_split(?n, ?bs, ?sPrefix, ?sRest) &
+      succeeds ?sLength is ?e - ?n &
+      succeeds facet_split(?sLength, ?sRest, ?sCut, ?sSuffix) &
+      succeeds facet_append(?sPrefix, ?u, ?sHead) &
+      succeeds facet_append(?sHead, ?sSuffix, ?out),
+     [succeeds facet_split(?n, ?bs, ?sPrefix, ?sRest),
+      succeeds ?sLength is ?e - ?n,
+      succeeds facet_append(?sPrefix, ?u, ?sHead),
+      succeeds facet_append(?sHead, ?sSuffix, ?out),
+      succeeds facet_split(?n, ?bs, ?uPrefix, ?uRest) &
+        succeeds facet_split(?n, ?bs, ?sPrefix, ?sRest) =>
+        ?uPrefix = ?sPrefix & ?uRest = ?sRest by lemma(facets:split:functional),
+      succeeds facet_split(?n, ?bs, ?uPrefix, ?uRest) &
+        succeeds facet_split(?n, ?bs, ?sPrefix, ?sRest),
+      ?uPrefix = ?sPrefix & ?uRest = ?sRest,
+      ?uRest = ?sRest,
+      succeeds facet_at_boundary(?sRest),
+      succeeds ?uLength is ?e - ?n & succeeds ?sLength is ?e - ?n =>
+        ?uLength = ?sLength by axiom((is):function),
+      succeeds ?uLength is ?e - ?n & succeeds ?sLength is ?e - ?n,
+      ?uLength = ?sLength,
+      succeeds facet_split(?sLength, ?sRest, ?sCut, ?sSuffix),
+      succeeds facet_split(?uLength, ?uRest, ?uCut, ?uSuffix) &
+        succeeds facet_split(?uLength, ?uRest, ?sCut, ?sSuffix) =>
+        ?uCut = ?sCut & ?uSuffix = ?sSuffix by lemma(facets:split:functional),
+      succeeds facet_split(?uLength, ?uRest, ?uCut, ?uSuffix) &
+        succeeds facet_split(?uLength, ?uRest, ?sCut, ?sSuffix),
+      ?uCut = ?sCut & ?uSuffix = ?sSuffix,
+      ?uSuffix = ?sSuffix,
+      succeeds facet_at_boundary(?sSuffix),
+      succeeds facet_split(?n, ?bs, ?sPrefix, ?sRest) =>
+        (all st: succeeds facet_scan(?st, ?bs) & succeeds facet_at_boundary(?sRest) =>
+          succeeds facet_scan(?st, ?sPrefix)) by lemma(facets:split:scan:prefix),
+      all st: succeeds facet_scan(?st, ?bs) & succeeds facet_at_boundary(?sRest) =>
+        succeeds facet_scan(?st, ?sPrefix),
+      succeeds facet_scan(0, ?bs) & succeeds facet_at_boundary(?sRest) =>
+        succeeds facet_scan(0, ?sPrefix),
+      succeeds facet_scan(0, ?bs) & succeeds facet_at_boundary(?sRest),
+      succeeds facet_scan(0, ?sPrefix),
+      succeeds facet_split(?n, ?bs, ?sPrefix, ?sRest) =>
+        (all st: succeeds facet_scan(?st, ?bs) & succeeds facet_at_boundary(?sRest) =>
+          succeeds facet_grouped(?sRest)) by lemma(facets:split:grouped:suffix),
+      all st: succeeds facet_scan(?st, ?bs) & succeeds facet_at_boundary(?sRest) =>
+        succeeds facet_grouped(?sRest),
+      succeeds facet_scan(0, ?bs) & succeeds facet_at_boundary(?sRest) =>
+        succeeds facet_grouped(?sRest),
+      succeeds facet_grouped(?sRest),
+      def succeeds facet_grouped(?sRest) by completion,
+      succeeds facet_scan(0, ?sRest),
+      succeeds facet_split(?sLength, ?sRest, ?sCut, ?sSuffix) =>
+        (all st: succeeds facet_scan(?st, ?sRest) &
+          succeeds facet_at_boundary(?sSuffix) => succeeds facet_grouped(?sSuffix))
+         by lemma(facets:split:grouped:suffix),
+      all st: succeeds facet_scan(?st, ?sRest) & succeeds facet_at_boundary(?sSuffix) =>
+        succeeds facet_grouped(?sSuffix),
+      succeeds facet_scan(0, ?sRest) & succeeds facet_at_boundary(?sSuffix) =>
+        succeeds facet_grouped(?sSuffix),
+      succeeds facet_scan(0, ?sRest) & succeeds facet_at_boundary(?sSuffix),
+      succeeds facet_grouped(?sSuffix),
+      succeeds facet_append(?sPrefix, ?u, ?sHead) =>
+        (all st: succeeds facet_scan(?st, ?sPrefix) & succeeds facet_grouped(?u) =>
+          succeeds facet_scan(?st, ?sHead)) by lemma(facets:append:scan),
+      all st: succeeds facet_scan(?st, ?sPrefix) & succeeds facet_grouped(?u) =>
+        succeeds facet_scan(?st, ?sHead),
+      succeeds facet_scan(0, ?sPrefix) & succeeds facet_grouped(?u) =>
+        succeeds facet_scan(0, ?sHead),
+      succeeds facet_scan(0, ?sPrefix) & succeeds facet_grouped(?u),
+      succeeds facet_scan(0, ?sHead),
+      succeeds facet_append(?sHead, ?sSuffix, ?out) =>
+        (all st: succeeds facet_scan(?st, ?sHead) & succeeds facet_grouped(?sSuffix) =>
+          succeeds facet_scan(?st, ?out)) by lemma(facets:append:scan),
+      all st: succeeds facet_scan(?st, ?sHead) & succeeds facet_grouped(?sSuffix) =>
+        succeeds facet_scan(?st, ?out),
+      succeeds facet_scan(0, ?sHead) & succeeds facet_grouped(?sSuffix) =>
+        succeeds facet_scan(0, ?out),
+      succeeds facet_scan(0, ?sHead) & succeeds facet_grouped(?sSuffix),
+      succeeds facet_scan(0, ?out),
+      succeeds facet_grouped(?out)],
+     succeeds facet_grouped(?out))],
+   succeeds facet_grouped(?out))],
+ succeeds facet_grouped(?out))
+).
+
 :- bye(facets).
