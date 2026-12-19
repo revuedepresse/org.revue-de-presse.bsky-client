@@ -22,6 +22,14 @@ awk -v marker="$marker" '
 # never call it. Were that to slip, a lemma could be proven of a core the
 # collector does not run, which is the whole failure this projection exists to
 # rule out -- so it is checked rather than remembered.
+# A negated goal carrying a variable bound nowhere else in its clause is read
+# by LPTP under the wrong quantifier, strictly weaker than the code. Refuse
+# the projection rather than mirror a formula the program does not satisfy.
+NEGATION_SCOPE_FILE="$projected" scryer-prolog "$repo/var/check-negation-scope.pl" > /dev/null || {
+  echo "project-facet-core: the projected fragment negates a goal LPTP would read under the wrong quantifier. Run var/check-negation-scope.pl over it for the clause." >&2
+  exit 1
+}
+
 while read -r name; do
   [ -n "$name" ] || continue
   if grep -q "\b${name}(" "$projected"; then

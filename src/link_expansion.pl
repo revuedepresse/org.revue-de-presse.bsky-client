@@ -11,9 +11,7 @@
     resolved_or_same/3
 ]).
 
-:- use_module(library(clpz)).
 :- use_module(library(lists)).
-:- use_module(library(reif)).
 
 :- use_module('link_shortener', [
     page_destination/2,
@@ -54,9 +52,12 @@ why.
 
 Every predicate is a relation between data and data — no session, no
 connection, no request — which is what lets a theorem be written against
-it. Definite clauses only: conditions are reified and chosen with `if_/3`,
-and the clauses that dispatch on a tag are mutually exclusive by principal
-functor, so none of them needs a cut or a `dif/2` to keep the others out.
+it. Definite clauses only, and below the marker near the end of this file
+the clauses are also within the fragment LPTP reads, so the proofs in
+proofs/kernel/planner.pr are about this text rather than about a
+restatement of it. Clauses that dispatch on a tag are mutually exclusive by
+principal functor or by an explicit disequality, so none of them needs a
+cut.
 */
 
 %% expansion_plan(+Text, +Known, +Budget, -Plan, -Expanded)
@@ -94,10 +95,10 @@ expansion_decisions([Url|Urls], Known, Budget, [Decision|Decisions]) :-
 % First wins, so a caller may append what it has just learnt to what it
 % read without pruning either list.
 known_answer(_, [], unknown).
-known_answer(Url, [Known-Answer|Pairs], Result) :-
-    if_(Url = Known,
-        Result = answer(Answer),
-        known_answer(Url, Pairs, Result)).
+known_answer(Url, [Url-Answer|_Pairs], answer(Answer)).
+known_answer(Url, [Known-_Answer|Pairs], Result) :-
+    \+ Url = Known,
+    known_answer(Url, Pairs, Result).
 
 %% decision(+Result, +Url, +Budget, -Decision, -Left)
 %
@@ -119,16 +120,19 @@ decision(unknown, Url, Budget, Decision, Left) :-
 % The answer is told by its principal functor rather than by a clause per
 % marker, so that this relation is total: an answer nobody foresaw leaves a
 % link short, which is a link a reader can still follow, where a failure
-% here would travel back through unfurl.pl and drop the whole post. The
-% comparison is between two ground terms, which is what keeps `if_/3` from
-% leaving a second answer behind it — reifying `Answer = expanded(_)`
-% directly would, and that residual choice point is how the old code could
-% be made to not substitute a link it had just resolved.
+% here would travel back through unfurl.pl and drop the whole post.
+%
+% The two clauses of known_decision_/4 are told apart by a disequality
+% between two GROUND tags. `\+ Answer = expanded(_)` would read more
+% directly and must not be used: see the commit that introduced this.
 known_decision(Answer, Url, Decision) :-
     functor(Answer, Name, Arity),
-    if_(Name/Arity = expanded/1,
-        substitution(Answer, Url, Decision),
-        Decision = leave(Url, Answer)).
+    known_decision_(Name/Arity, Answer, Url, Decision).
+
+known_decision_(expanded/1, Answer, Url, Decision) :-
+    substitution(Answer, Url, Decision).
+known_decision_(Tag, Answer, Url, leave(Url, Answer)) :-
+    \+ Tag = expanded/1.
 
 substitution(expanded(Expanded), Url, substitute(Url, Expanded)).
 
@@ -138,20 +142,15 @@ substitution(expanded(Expanded), Url, substitute(Url, Expanded)).
 % is asked about and the allowance drops by one. A budget below zero — a
 % window that overspent — is no budget at all.
 %
-% The comparison goes through `zcompare/3` and a clause per order, as
-% link_shortener.pl does for character ranges. That is not only the style:
-% in this Scryer build a clpz comparison written as a clause body goal
-% (`spend(B, Url, note(Url), 0) :- B #=< 0.`) is miscompiled and succeeds
-% for `B = 9`, which here would mean a run that asks about nothing, or
-% about everything.
-spend(Budget, Url, Decision, Left) :-
-    zcompare(Order, Budget, 0),
-    spend_(Order, Budget, Url, Decision, Left).
-
-spend_(<, _, Url, note(Url), 0).
-spend_(=, _, Url, note(Url), 0).
-spend_(>, Budget, Url, ask(Url), Left) :-
-    Left #= Budget - 1.
+% The guard is plain arithmetic, NOT the clpz comparison this once used:
+% `B #=< 0` as a clause body goal is miscompiled in this Scryer build and
+% succeeds for B = 9, which here would mean a run that asks about nothing or
+% about everything. `B =< 0` is not affected, and is also what LPTP reads.
+spend(Budget, Url, note(Url), 0) :-
+    Budget =< 0.
+spend(Budget, Url, ask(Url), Left) :-
+    0 < Budget,
+    Left is Budget - 1.
 
 %% plan_of(+Decisions, -Plan)
 %
@@ -180,14 +179,11 @@ plan_with(note(Url),
 % What an allowance has left once a window's attempts are counted off it.
 % A window that overspent — two runs overlapping, a resolver sharing the
 % ledger — leaves zero rather than a negative allowance.
+budget_left(Allowance, Spent, 0) :-
+    Allowance =< Spent.
 budget_left(Allowance, Spent, Left) :-
-    zcompare(Order, Allowance, Spent),
-    left_of(Order, Allowance, Spent, Left).
-
-left_of(<, _, _, 0).
-left_of(=, _, _, 0).
-left_of(>, Allowance, Spent, Left) :-
-    Left #= Allowance - Spent.
+    Spent < Allowance,
+    Left is Allowance - Spent.
 
 %% outcome_of(+Code, +Url, +Body, -Outcome)
 %
@@ -196,11 +192,11 @@ left_of(>, Allowance, Spent, Left) :-
 % the request, and it is the piece that was worth the most to get out of the
 % effect: whether a status code is a verdict on a link is a statement, and a
 % statement can be contradicted by a test.
-outcome_of(Code, Url, Body, Outcome) :-
-    if_(Code = 200,
-        ( page_destination(Body, Found),
-          destination_outcome(Found, Url, Outcome) ),
-        Outcome = refused(Code)).
+outcome_of(200, Url, Body, Outcome) :-
+    page_destination(Body, Found),
+    destination_outcome(Found, Url, Outcome).
+outcome_of(Code, _Url, _Body, refused(Code)) :-
+    \+ Code = 200.
 
 %% destination_outcome(+Found, +Url, -Outcome)
 %
@@ -211,10 +207,9 @@ destination_outcome(destination(Claimed), Url, Outcome) :-
     permalink(Claimed, Expanded),
     resolved_or_same(Expanded, Url, Outcome).
 
-resolved_or_same(Expanded, Url, Outcome) :-
-    if_(Expanded = Url,
-        Outcome = unavailable(no_destination_in_page),
-        Outcome = resolved(Expanded)).
+resolved_or_same(Url, Url, unavailable(no_destination_in_page)).
+resolved_or_same(Expanded, Url, resolved(Expanded)) :-
+    \+ Expanded = Url.
 
 %% refusal_status(+Code, -Status)
 %
@@ -223,10 +218,16 @@ resolved_or_same(Expanded, Url, Outcome) :-
 % one run's burst turned 812 live links into permanent refusals
 % that way. Those are `blocked`: left for a resolver asking from somewhere
 % else, and never counted as a verdict on the link.
-refusal_status(Code, Status) :-
-    if_(memberd_t(Code, [404, 410]),
-        Status = "dead",
-        Status = "blocked").
+refusal_status(Code, "dead") :-
+    dead_code(Code).
+refusal_status(Code, "blocked") :-
+    \+ dead_code(Code).
+
+%% dead_code(?Code)
+%
+% The two answers that are a verdict on the link itself.
+dead_code(404).
+dead_code(410).
 
 %% answer_of_outcome(+Outcome, -Answer)
 %
@@ -255,7 +256,7 @@ answer_of_status(Status, Answer) :-
 known_statuses(["dead"-dead, "blocked"-blocked, "pending"-pending]).
 
 answer_of_status_([], _, pending).
-answer_of_status_([Status-Answer|Pairs], Wanted, Found) :-
-    if_(Status = Wanted,
-        Found = Answer,
-        answer_of_status_(Pairs, Wanted, Found)).
+answer_of_status_([Wanted-Answer|_Pairs], Wanted, Answer).
+answer_of_status_([Status-_Answer|Pairs], Wanted, Found) :-
+    \+ Status = Wanted,
+    answer_of_status_(Pairs, Wanted, Found).
