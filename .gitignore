@@ -24,3 +24,4 @@ tests/assertions/plus.gr
 proofs/ciao/.projected.pl
 proofs/ciao/.analysed.pl
 proofs/ciao/planner_core_*_co.pl
+proofs/ciao/*.itf
