@@ -3,7 +3,9 @@
 ]).
 
 :- use_module(library(dcgs)).
-:- use_module(library(http/http_open)).
+:- use_module('../../../infrastructure/http/fetch_within', [
+    fetch_page/4
+]).
 :- use_module(library(lists)).
 :- use_module(library(os)).
 :- use_module(library(serialization/json)).
@@ -76,20 +78,10 @@ send_request(Text, Pairs, StatusCode) :-
 
     com__atproto__repo__createRecord_headers(ListHeaders),
 
-    Options = [
-        method(post),
-        status_code(StatusCode),
-        request_headers(ListHeaders),
-        data(Data),
-        headers(_ResponseHeaders)
-    ],
-
     com__atproto__repo__createRecord_endpoint(Endpoint),
 
-    once(http_open(Endpoint, Stream, Options)),
-    log_debug(Options),
-
-    read_stream(Stream, BodyChars),
+    once(fetch_page(post(WithRecord), Endpoint, ListHeaders,
+                    response(StatusCode, BodyChars))),
 
     phrase(json_chars(pairs(Pairs)), BodyChars),
 

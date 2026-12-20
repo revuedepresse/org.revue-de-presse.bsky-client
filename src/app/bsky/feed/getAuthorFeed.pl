@@ -17,7 +17,10 @@
 :- use_module(library(dcgs)).
 :- use_module(library(dif)).
 :- use_module(library(files)).
-:- use_module(library(http/http_open)).
+:- use_module('../../../infrastructure/http/fetch_within', [
+    fetch_page/3,
+    supported_method/1
+]).
 :- use_module(library(iso_ext)).
 :- use_module(library(lists)).
 :- use_module(library(os)).
@@ -111,21 +114,14 @@ send_request(pg_session(In, Out), Params, AnchorIn, carry(Out, AnchorOut, Next),
     ensures_query_parameter(RequiredParameter),
 
     app__bsky__feed__getAuthorFeed_headers(ListHeaders),
-
-    Options = [
-        method(VerbAtom),
-        status_code(StatusCode),
-        request_headers(ListHeaders),
-        headers(ResponseHeaders)
-    ],
+    once(supported_method(VerbAtom)),
 
     once(resolve_endpoint(Params, OperationId, ParamName, ParamValue, Endpoint)),
 
     submit_request_once(
-        request(Endpoint, Options),
-        response(ResponseHeaders, Stream)
+        request(Endpoint, ListHeaders),
+        response(StatusCode, BodyChars)
     ),
-    read_stream(Stream, BodyChars),
     writeln([status_code|[StatusCode]], true),
 
     current_time(T), phrase(format_time("%Y/%m/%d (%H:%M:%S)", T), Time),
@@ -157,18 +153,9 @@ send_request(pg_session(In, Out), Params, AnchorIn, carry(Out, AnchorOut, Next),
     ).
 
     %% submit_request_once(+request, -Response).
-    submit_request_once(request(Endpoint, Options), response(ResponseHeaders, Stream)) :-
+    submit_request_once(request(Endpoint, Headers), Response) :-
         writeln([endpoint|[Endpoint]], true),
-        once(submit_open_or_throw(Endpoint, Stream, Options, ResponseHeaders)).
-
-    % One request, whatever the outcome. The second clause throws outright
-    % instead of asking http_open/3 again whether the first one failed; once/1
-    % at the call site is what keeps it unreachable once a request succeeded.
-    submit_open_or_throw(Endpoint, Stream, Options, ResponseHeaders) :-
-        http_open(Endpoint, Stream, Options),
-        writeln(response_headers: ResponseHeaders).
-    submit_open_or_throw(Endpoint, _Stream, Options, _ResponseHeaders) :-
-        throw(failed_http_request(Endpoint, Options)).
+        once(fetch_page(Endpoint, Headers, Response)).
 
 resolve_endpoint(actor(ParamValue)-cursor(Cursor), OperationId, ParamName, ParamValue, Endpoint) :-
     app__bsky__feed__getAuthorFeed_endpoint(OperationId, ParamName, ParamValue, EndpointWithoutCursor),
@@ -466,23 +453,32 @@ close_pg_connection_if_distinct(Conn0, ConnFinal) :-
 %
 % One page, as feed_pages:walk_pages/6 asks for it: the request, the
 % page's posts stored, and `carry(Out, AnchorOut, Next)` handed back.
-% A request that fails is logged and fails the walk, as it did before.
+% A request that timed out twice stops the walk; any other refusal is
+% logged and fails it, as it did before.
 app__bsky__feed__getAuthorFeed_page(pg_session(In, Out), Params, AnchorIn, Carry) :-
     catch(
-        send_request(pg_session(In, Out), Params, AnchorIn, Carry, Pairs, StatusCode),
+        send_request(pg_session(In, Out), Params, AnchorIn, Carry, _Pairs, _StatusCode),
         E,
-        if_(
-            E = failed_http_request(Message, Pairs, StatusCode),
-            (log_error([Message]), fail),
-            (log_error([E]), fail)
-        )
-    ),
-
-    if_(
-        dif(StatusCode, 200),
-       (by_key("message", Pairs, ErrorMessageChars),
-        chars_si(ErrorMessageChars),
-        atom_chars(ErrorMessage, ErrorMessageChars),
-        log_error([ErrorMessage]), fail),
-        true
+        once(page_refused(E, In, AnchorIn, Carry))
     ).
+
+%% page_refused(+Error, +Conn, +AnchorIn, -Carry)
+%
+% What a page that did not arrive does to the walk.
+%
+% A request that reached its deadline twice stops the walk where it
+% stands: the pages already stored stay stored, the summary says why,
+% and the session closes through the ordinary path. The connection
+% carried back is the one handed in -- a request that never answered
+% left it untouched.
+page_refused(request_timed_out(Seconds), Conn, AnchorIn,
+             carry(Conn, AnchorIn, stop(request_timed_out(after(Seconds))))) :-
+    log_error([request_timed_out(after(Seconds), stopping_walk)]).
+page_refused(failed_http_request(Message, _Pairs, _StatusCode), _Conn, _AnchorIn, _Carry) :-
+    log_error([Message]),
+    fail.
+page_refused(E, _Conn, _AnchorIn, _Carry) :-
+    E \= request_timed_out(_),
+    E \= failed_http_request(_, _, _),
+    log_error([E]),
+    fail.

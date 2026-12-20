@@ -12,7 +12,10 @@
 :- use_module(library(charsio)).
 :- use_module(library(clpz)).
 :- use_module(library(dcgs)).
-:- use_module(library(http/http_open)).
+:- use_module('../../../infrastructure/http/fetch_within', [
+    fetch_page/3,
+    supported_method/1
+]).
 :- use_module(library(lists)).
 :- use_module(library(os)).
 :- use_module(library(pairs)).
@@ -103,17 +106,11 @@ send_request(pg_session(C0, C), MainListAtUri, ResponsePairs, StatusCode) :-
     ;   throw(error_unsupported_parameter(Where)) )),
 
     app__bsky__graph__getList_headers(ListHeaders),
-    Options = [
-        method(VerbAtom),
-        status_code(StatusCode),
-        request_headers(ListHeaders),
-        headers(_ResponseHeaders)
-    ],
+    once(supported_method(VerbAtom)),
 
     app__bsky__graph__getList_endpoint(OperationId, ParamName, MainListAtUri, Endpoint),
-    once(http_open(Endpoint, Stream, Options)),
+    once(fetch_page(Endpoint, ListHeaders, response(StatusCode, BodyChars))),
 
-    read_stream(Stream, BodyChars),
     phrase(json_chars(pairs(ResponsePairs)), BodyChars),
     pairs_to_assoc(ResponsePairs, JSONAssoc),
     get_assoc(list, JSONAssoc, List),

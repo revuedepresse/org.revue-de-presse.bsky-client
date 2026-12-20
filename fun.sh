@@ -637,6 +637,14 @@ function test() {
     bash ./tests/feed_pages_memory_test.sh |
         tee -a ./test.log
     must_have_run "${PIPESTATUS[0]}" 'the feed pages memory test'
+    # And a request must give up before the watchdog does, or a peer that
+    # says nothing costs the whole run. The runner spawns the scenarios
+    # in a child of its own: a fetch with no deadline never returns, and
+    # a test that waits for one in its own process hangs instead of
+    # failing.
+    TEMP_DIR="${TEMP_DIR:-$(pwd)/var/tmp}" scryer-prolog ./tests/bounded_fetch_runner.pl |
+        tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the bounded fetch test'
     # Where the walk goes after a page it has stored. TEMP_DIR is the
     # cutoff's: resolve_cutoff_date/3 shells out for the date.
     TEMP_DIR="${TEMP_DIR:-$(pwd)/var/tmp}" scryer-prolog ./tests/feed_next_page_test.pl -g halt |
