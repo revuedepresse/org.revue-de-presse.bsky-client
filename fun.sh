@@ -54,15 +54,44 @@ function configure() {
 # run logs every request and post. A stopped run returns 124, as
 # timeout(1) does, after logging worker_stalled(idle_timeout(N)) or
 # worker_stalled(timeout(N)).
+function sweep_stale_run_dirs() {
+    local parent="${TEMP_DIR:-}"
+    if [ -z "${parent}" ] || [ ! -d "${parent}" ]; then
+        return 0
+    fi
+
+    local minutes=$(( (${WORKER_TIMEOUT:-2700} / 60) + 15 ))
+    find "${parent}" -maxdepth 1 -type d -name 'run-*' -mmin "+${minutes}" \
+        -exec rm -rf {} + 2>/dev/null || true
+    return 0
+}
+
 function watched_scryer() {
     local idle="${WORKER_IDLE_TIMEOUT:-300}"
     local total="${WORKER_TIMEOUT:-2700}"
+
+    sweep_stale_run_dirs
+
+    # The run's own scratch directory. This wrapper outlives whatever it
+    # kills, so it is the only party that can clean up after a run that
+    # was stopped rather than finished.
+    local run_temp_dir=''
+    if [ -n "${TEMP_DIR:-}" ]; then
+        mkdir -p "${TEMP_DIR}"
+        run_temp_dir="$(mktemp -d "${TEMP_DIR}/run-$$-XXXXXX")"
+        trap "rm -rf \"${TEMP_DIR}\"/run-$$-*" EXIT INT TERM
+    fi
 
     local fifo
     fifo="$(mktemp -u)"
     mkfifo "${fifo}"
 
-    timeout --kill-after=10 "${total}" scryer-prolog "$@" > "${fifo}" 2>&1 &
+    if [ -n "${run_temp_dir}" ]; then
+        TEMP_DIR="${run_temp_dir}" \
+            timeout --kill-after=10 "${total}" scryer-prolog "$@" > "${fifo}" 2>&1 &
+    else
+        timeout --kill-after=10 "${total}" scryer-prolog "$@" > "${fifo}" 2>&1 &
+    fi
     local pid=$!
 
     local line
@@ -89,6 +118,9 @@ function watched_scryer() {
     local rc=0
     wait "${pid}" || rc=$?
     rm -f "${fifo}"
+    if [ -n "${run_temp_dir}" ]; then
+        rm -rf "${run_temp_dir}"
+    fi
 
     if [ "${stalled}" -eq 1 ]; then
         printf 'worker_stalled(idle_timeout(%s))\n' "${idle}" >&2
@@ -645,6 +677,10 @@ function test() {
     TEMP_DIR="${TEMP_DIR:-$(pwd)/var/tmp}" scryer-prolog ./tests/bounded_fetch_runner.pl |
         tee -a ./test.log
     must_have_run "${PIPESTATUS[0]}" 'the bounded fetch test'
+    # What a run that was stopped rather than finished leaves behind.
+    TEMP_DIR="${TEMP_DIR:-$(pwd)/var/tmp}" scryer-prolog ./tests/run_temp_dir_test.pl |
+        tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the run temp dir test'
     # Where the walk goes after a page it has stored. TEMP_DIR is the
     # cutoff's: resolve_cutoff_date/3 shells out for the date.
     TEMP_DIR="${TEMP_DIR:-$(pwd)/var/tmp}" scryer-prolog ./tests/feed_next_page_test.pl -g halt |

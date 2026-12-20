@@ -268,6 +268,9 @@ test-watched-scryer: ### Regression: a worker run that writes nothing for WORKER
 test-bounded-fetch: ### Regression: a page request gives up at its own deadline -- a peer that accepts the connection and then says nothing costs one page, not the whole run at the watchdog's idle limit
 	@mkdir -p var/tmp; TEMP_DIR=$(CURDIR)/var/tmp scryer-prolog ./tests/bounded_fetch_runner.pl
 
+test-run-temp-dir: ### Regression: a run the watchdog stops leaves no scratch files behind -- the wrapper owns a directory per run, and sweeps one a killed wrapper left
+	@mkdir -p var/tmp; TEMP_DIR=$(CURDIR)/var/tmp scryer-prolog ./tests/run_temp_dir_test.pl
+
 test-feed-pages-memory: ### Regression: a feed walk holds one page at a time -- walking 40 pages costs no more memory than walking 8, so a long run is not killed at the idle limit
 	@bash ./tests/feed_pages_memory_test.sh
 
