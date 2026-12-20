@@ -265,6 +265,9 @@ test-configure-shell: ### Regression: fun.sh configure exports SHELL (default /b
 test-watched-scryer: ### Regression: a worker run that writes nothing for WORKER_IDLE_TIMEOUT seconds, or runs past WORKER_TIMEOUT, is stopped and labelled worker_stalled
 	@bash ./tests/watched_scryer_test.sh
 
+test-watched-scryer-progress: ### Regression: a quiet run that is still spending CPU is left alone -- a slice that throttles its runs makes them silent, and silence alone is not a stall
+	@bash ./tests/watched_scryer_progress_test.sh
+
 test-bounded-fetch: ### Regression: a page request gives up at its own deadline -- a peer that accepts the connection and then says nothing costs one page, not the whole run at the watchdog's idle limit
 	@mkdir -p var/tmp; TEMP_DIR=$(CURDIR)/var/tmp scryer-prolog ./tests/bounded_fetch_runner.pl
 

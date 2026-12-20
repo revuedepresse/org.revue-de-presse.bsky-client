@@ -66,6 +66,58 @@ function sweep_stale_run_dirs() {
     return 0
 }
 
+#% run_process_tree <pid> -> that pid and every descendant of it
+#
+# The watched pid is the timeout wrapper's, and the work happens in its
+# children, so a measurement that reads the wrapper alone reads zero.
+function run_process_tree() {
+    local pid="$1" child
+    printf '%s\n' "${pid}"
+    for child in $(pgrep -P "${pid}" 2>/dev/null); do
+        run_process_tree "${child}"
+    done
+}
+
+#% cpu_time_hundredths <[[DD-]HH:]MM:SS> -> that span in hundredths of a second
+function cpu_time_hundredths() {
+    local text="${1:-}" days=0 fraction=0 seconds=0 part
+    [ -n "${text}" ] || { printf '0'; return 0; }
+    case "${text}" in
+        *-*) days="${text%%-*}"; text="${text#*-}" ;;
+    esac
+    # ps on some systems reports hundredths after a dot, as in 0:01.00.
+    case "${text}" in
+        *.*) fraction="${text##*.}"; text="${text%.*}" ;;
+    esac
+    days="${days#0}"
+    fraction="${fraction#0}"
+    local IFS=':'
+    for part in ${text}; do
+        part="${part#0}"
+        seconds=$(( seconds * 60 + ${part:-0} ))
+    done
+    printf '%s' $(( (${days:-0} * 86400 + seconds) * 100 + ${fraction:-0} ))
+}
+
+#% run_cpu_hundredths <pid> -> CPU time the run has spent, in hundredths
+function run_cpu_hundredths() {
+    local total=0 pid spent
+    for pid in $(run_process_tree "$1"); do
+        if [ -r "/proc/${pid}/stat" ]; then
+            # utime and stime are fields 14 and 15, in ticks of 10 ms.
+            # A command name can hold spaces and parentheses, so the
+            # split starts after the last closing parenthesis.
+            spent="$(awk '{ rest = substr($0, index($0, ")") + 2); split(rest, f, " "); print f[12] + f[13] }' \
+                "/proc/${pid}/stat" 2>/dev/null)"
+            total=$(( total + ${spent:-0} ))
+        else
+            spent="$(ps -o time= -p "${pid}" 2>/dev/null | tr -d ' ')"
+            total=$(( total + $(cpu_time_hundredths "${spent}") ))
+        fi
+    done
+    printf '%s' "${total}"
+}
+
 function watched_scryer() {
     local idle="${WORKER_IDLE_TIMEOUT:-300}"
     local total="${WORKER_TIMEOUT:-2700}"
@@ -97,14 +149,23 @@ function watched_scryer() {
     local line
     local stalled=0
     local waited_since
+    local progress="${WORKER_PROGRESS_HUNDREDTHS:-50}"
+    local cpu_before cpu_after
     while true; do
         waited_since="${SECONDS}"
+        cpu_before="$(run_cpu_hundredths "${pid}")"
         line=''
         if IFS= read -r -t "${idle}" line; then
             printf '%s\n' "${line}"
         # bash 4+ returns more than 128 on a timeout, bash 3.2 returns 1
         # as at the end of output: the time spent waiting tells them apart.
         elif [ $? -gt 128 ] || [ $(( SECONDS - waited_since )) -ge "${idle}" ]; then
+            cpu_after="$(run_cpu_hundredths "${pid}")"
+            if [ $(( cpu_after - cpu_before )) -ge "${progress}" ]; then
+                printf 'worker_quiet(working(cpu_hundredths(%s)))\n' \
+                    "$(( cpu_after - cpu_before ))"
+                continue
+            fi
             stalled=1
             stop_stalled_run "${pid}"
             break
@@ -664,6 +725,12 @@ function test() {
     bash ./tests/watched_scryer_test.sh |
         tee -a ./test.log
     must_have_run "${PIPESTATUS[0]}" 'the watched scryer test'
+    # And the watchdog must stop only runs that are stuck: a run the
+    # slice is throttling writes nothing either, and killing it loses
+    # the work it was still doing.
+    bash ./tests/watched_scryer_progress_test.sh |
+        tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the watched scryer progress test'
     # And a walk must not grow with the pages it walks, or a long run goes
     # quiet under its own memory and is stopped by the watchdog above.
     bash ./tests/feed_pages_memory_test.sh |
