@@ -49,22 +49,44 @@
 run_quads(File, Module) :-
     quads_in(File, Quads),
     evaluated_quads(Quads, Module, evaluation(passed(Passed), rejected(Rejected))),
-    maplist(report_quad(ok), Passed),
-    maplist(report_quad(ko), Rejected),
+    maplist(report_quad(ok, Module), Passed),
+    maplist(report_quad(ko, Module), Rejected),
     length(Passed, Held),
     length(Rejected, Broke),
     once(quads_verdict(Broke, Held, File)).
 
 % double_quotes(true) so a query over text reads as the text it was
 % written as, rather than as a list of one-character atoms.
-report_quad(ok, shown(Query, Names)) :-
+report_quad(ok, _Module, shown(Query, Names)) :-
     format("[OK] ", []),
     write_term(Query, [quoted(true), double_quotes(true), variable_names(Names)]),
     nl.
-report_quad(ko, shown(Query, Names)) :-
+report_quad(ko, Module, shown(Query, Names)) :-
     format("[KO] quad does not hold: ", []),
     write_term(Query, [quoted(true), double_quotes(true), variable_names(Names)]),
+    nl,
+    once(rejected_detail(Module, Query, Names)).
+
+% What the query does when it is asked again -- asked again, because
+% the verdict run is over and its bindings are gone. A quad that counts
+% as it goes counts twice over, which is why the line says `asked
+% again` rather than `gave`. Without this a rejection says only which
+% quad broke, and `Failures = []` is a poor way to learn what was in
+% the list.
+rejected_detail(Module, Query, Names) :-
+    catch(once(answered(Module, Query, Names)), Error, once(threw_instead(Error))).
+
+answered(Module, Query, Names) :-
+    call(Module:Query),
+    format("     asked again, it gave ", []),
+    write_term(Names, [quoted(true), double_quotes(true)]),
     nl.
+answered(Module, Query, _Names) :-
+    \+ call(Module:Query),
+    format("     asked again, it has no answer~n", []).
+
+threw_instead(Error) :-
+    format("     asked again, it threw ~q~n", [Error]).
 
 % Success returns rather than halts: the suite loads every test file
 % into one process, so halting on the way out of the first would leave
@@ -95,14 +117,15 @@ quads_in(File, Quads) :-
 % `evaluation(passed(Passed), rejected(Rejected))`, each a list of the
 % queries that went that way. This is what the original has no way of
 % saying.
+% Each quad is asked exactly once. Collecting the passed and the
+% rejected with a findall apiece would ask every one of them twice --
+% harmless for a quad that only computes, wrong for one that counts as
+% it goes, which came out as a sweep reporting three times its cases.
 evaluated_quads(Quads, Module, evaluation(passed(Passed), rejected(Rejected))) :-
     once(quad_pairs(Quads, Pairs)),
-    findall(Query,
-            ( member(Pair, Pairs), pair_outcome(Pair, Module, passed(Query)) ),
-            Passed),
-    findall(Query,
-            ( member(Pair, Pairs), pair_outcome(Pair, Module, rejected(Query)) ),
-            Rejected).
+    maplist(pair_outcome(Module), Pairs, Outcomes),
+    findall(Query, member(passed(Query), Outcomes), Passed),
+    findall(Query, member(rejected(Query), Outcomes), Rejected).
 
 % A query and the answer description under it. An odd one out is a
 % query whose answer description was taken for a clause, which is worth
@@ -113,12 +136,15 @@ quad_pairs([], []).
 quad_pairs([(?- Goal)-_], _) :-
     throw(query_without_an_answer_description(Goal)).
 
-pair_outcome(Query-Answer, Module, passed(Shown)) :-
+pair_outcome(Module, Query-Answer, Outcome) :-
     once(shown_query(Query, Shown)),
-    checked(Query, Answer, Module).
-pair_outcome(Query-Answer, Module, rejected(Shown)) :-
-    once(shown_query(Query, Shown)),
-    \+ checked(Query, Answer, Module).
+    % findall/3 rather than a conditional: it asks the quad once and
+    % leaves a term saying how it went.
+    findall(held, checked(Query, Answer, Module), Held),
+    once(outcome_of(Held, Shown, Outcome)).
+
+outcome_of([held|_Rest], Shown, passed(Shown)).
+outcome_of([], Shown, rejected(Shown)).
 
 % The query as it was written, not as it ended up: checking it leaves
 % its variables bound, and a query that walks a fixture would otherwise

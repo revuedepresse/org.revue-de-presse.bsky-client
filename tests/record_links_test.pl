@@ -14,6 +14,7 @@
     span_within/3,
     spine_value/3
 ]).
+:- use_module('quads', [run_quads/2]).
 
 /*
 The record shapes a post's own link has to be told apart from.
@@ -123,27 +124,6 @@ item_of(Document, Item) :-
     append(Document, ".", Readable),
     read_term_from_chars(Readable, Item, []).
 
-run_test :-
-    findall(Failure, failure(Failure), Failures),
-    report(Failures).
-
-report([]) :-
-    format("record_links: all checks pass~n", []).
-report([Failure|Failures]) :-
-    length([Failure|Failures], Count),
-    format("record_links: ~d failure(s)~n", [Count]),
-    report_each([Failure|Failures]).
-
-report_each([]).
-report_each([Failure|Failures]) :-
-    format("  ~w~n", [Failure]),
-    report_each(Failures).
-
-%% failure(-Description)
-%
-% One solution per check that did not hold.
-
-% The post's own facet is read, and the author's is not.
 failure(facet_link_not_read(Urls)) :-
     facet_document(Document),
     facet_text(Text),
@@ -246,3 +226,17 @@ failure(spine_found_more_than_one_record(Count)) :-
     findall(Record, spine_value(record, Item, Record), Records),
     length(Records, Count),
     dif(Count, 1).
+
+% Every check this file makes enumerates its failures through
+% failure/1, so there is one thing to ask: that there are none. A
+% rejection prints the list.
+%
+% The form this replaces printed the failures and went on succeeding,
+% so the test exited 0 whether or not anything was wrong.
+?- findall(Failure, failure(Failure), Failures).
+   Failures = [].
+
+run_test :-
+    run_quads("tests/record_links_test.pl", record_links_test).
+
+:- initialization(run_test).

@@ -5,6 +5,7 @@
 :- use_module(library(lists)).
 
 :- use_module('../src/facet_text', [text_with_whole_addresses/3]).
+:- use_module('quads', [run_quads/2]).
 
 /*
 The laws of src/facet_text.pl, checked by ENUMERATION rather than by example.
@@ -352,37 +353,41 @@ forall_uri_grouped :-
     findall(Uri, uri_choice(Uri), Uris),
     maplist(law_encoder_grouped, Uris).
 
+% One quad, because the sweep counts by asserting as it goes: asking it
+% twice would count everything twice.
+%
+% The numbers are pinned rather than printed. The form this replaced
+% computed the same counts, printed them and halted 0, so a law that
+% stopped holding for some text left its case uncounted and said
+% nothing: the total it printed was never compared with anything. A
+% count that moves now rejects the quad, and whoever changed the laws or
+% the corpus reads the new numbers and says which it is.
+% The path is relative to tests/, because the quad is asked from
+% tests/quads.pl and consult/1 resolves against the file that calls it.
+?- consult('../proofs/kernel/facets'),
+   forall_uri_grouped,
+   max_chars(Max),
+   sweep(Max),
+   count(texts, Texts),
+   count(none, None),
+   count(mention, Mentions),
+   count(one_applied, OneApplied),
+   count(one_refused, OneRefused),
+   count(two_separated, TwoSeparated),
+   count(two_conflicting, TwoConflicting),
+   count(two_one_usable, TwoOneUsable),
+   count(two_refused, TwoRefused),
+   count(encoder_grouped, EncoderGrouped),
+   count(no_damage, NoDamage),
+   Total is None + Mentions + OneApplied + OneRefused + TwoSeparated
+            + TwoConflicting + TwoOneUsable + TwoRefused.
+   Max = 3, Texts = 15, None = 30, Mentions = 197,
+   OneApplied = 124, OneRefused = 826,
+   TwoSeparated = 176, TwoConflicting = 476,
+   TwoOneUsable = 8276, TwoRefused = 29006,
+   EncoderGrouped = 39113, NoDamage = 39111, Total = 39111.
+
 run_test :-
-    consult('proofs/kernel/facets'),
-    forall_uri_grouped,
-    max_chars(Max),
-    sweep(Max),
-    count(texts, Texts),
-    count(none, None),
-    count(mention, Mentions),
-    count(one_applied, OneApplied),
-    count(one_refused, OneRefused),
-    count(two_separated, TwoSeparated),
-    count(two_conflicting, TwoConflicting),
-    count(two_one_usable, TwoOneUsable),
-    count(two_refused, TwoRefused),
-    count(encoder_grouped, EncoderGrouped),
-    count(no_damage, NoDamage),
-    Total is None + Mentions + OneApplied + OneRefused + TwoSeparated
-             + TwoConflicting + TwoOneUsable + TwoRefused,
-    format("[ok] ~d texts over {a, e-acute} up to ~d characters~n", [Texts, Max]),
-    format("[ok] ~d with no facet and ~d with a mention: text unchanged~n",
-           [None, Mentions]),
-    format("[ok] ~d single ranges spliced exactly; ~d refused, text unchanged~n",
-           [OneApplied, OneRefused]),
-    format("[ok] ~d separated pairs: length accounted, both present, prefix held~n",
-           [TwoSeparated]),
-    format("[ok] ~d conflicting pairs: exactly one applied, whole~n", [TwoConflicting]),
-    format("[ok] ~d pairs with one usable range: that one applied alone~n", [TwoOneUsable]),
-    format("[ok] ~d pairs with none usable: text unchanged~n", [TwoRefused]),
-    format("[ok] ~d encoder outputs grouped: every byte list the laws assume well formed, is~n",
-           [EncoderGrouped]),
-    format("[ok] ~d outputs free of U+FFFD, which is how a cut character used to show~n",
-           [NoDamage]),
-    format("[OK] ~d cases checked, every law held unconditionally~n", [Total]),
-    halt(0).
+    run_quads("tests/facet_laws_enumeration_test.pl", facet_laws_enumeration_test).
+
+:- initialization(run_test).

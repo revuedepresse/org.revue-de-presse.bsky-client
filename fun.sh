@@ -647,7 +647,7 @@ function test() {
     # The shapes a post's own link has to be told apart from: the author's
     # bio facets, a quoted post's card, and the `#view` copy beside the
     # record form.
-    scryer-prolog ./tests/record_links_test.pl -g 'run_test' |
+    scryer-prolog ./tests/record_links_test.pl -g halt |
         tee -a ./test.log
     must_have_run "${PIPESTATUS[0]}" 'the record links test'
 

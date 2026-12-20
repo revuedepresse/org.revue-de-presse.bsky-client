@@ -6,6 +6,7 @@
 :- use_module(library(lists)).
 
 :- use_module('../src/facet_text', [text_with_whole_addresses/3]).
+:- use_module('quads', [run_quads/2]).
 
 /*
 A post's text carries the address cut short for display; the record's
@@ -117,41 +118,48 @@ case(out_of_range, Text, [Facet], Text) :-
     whole(Uri),
     link_facet(2, 400, Uri, Facet).
 
-check(Name, Problem) :-
-    case(Name, Text, Facets, Expected),
-    (   catch(text_with_whole_addresses(Text, Facets, Got), E,
-              ( Problem = Name-threw(E), ! ))
-    ->  (   nonvar(Problem)
-        ->  true
-        ;   same_text(Got, Expected)
-        ->  Problem = none
-        ;   Problem = Name-(expected(Expected)-got(Got))
-        )
-    ;   Problem = Name-failed
-    ).
-
-% Compared as UTF-8 bytes rather than with ==/2: Scryer backs a string literal
-% with a compact representation and chars_utf8bytes/2 hands back a cons list,
-% and the two are not identical terms even when they spell the same text.
 same_text(A, B) :-
     chars_utf8bytes(A, Bytes),
     chars_utf8bytes(B, Bytes).
 
-report([]).
-report([P|Ps]) :-
-    format("FAIL ~q~n", [P]),
-    report(Ps).
+% Each case of the table above, asked as its own query.
+
+?- case(one_link, Text, Facets, Expected),
+   text_with_whole_addresses(Text, Facets, Got),
+   same_text(Got, Expected).
+   true.
+
+?- case(accented_prefix, Text, Facets, Expected),
+   text_with_whole_addresses(Text, Facets, Got),
+   same_text(Got, Expected).
+   true.
+
+?- case(no_facets, Text, Facets, Expected),
+   text_with_whole_addresses(Text, Facets, Got),
+   same_text(Got, Expected).
+   true.
+
+?- case(mention_left_alone, Text, Facets, Expected),
+   text_with_whole_addresses(Text, Facets, Got),
+   same_text(Got, Expected).
+   true.
+
+?- case(two_links, Text, Facets, Expected),
+   text_with_whole_addresses(Text, Facets, Got),
+   same_text(Got, Expected).
+   true.
+
+?- case(two_links_reversed, Text, Facets, Expected),
+   text_with_whole_addresses(Text, Facets, Got),
+   same_text(Got, Expected).
+   true.
+
+?- case(out_of_range, Text, Facets, Expected),
+   text_with_whole_addresses(Text, Facets, Got),
+   same_text(Got, Expected).
+   true.
 
 run_test :-
-    findall(Name, case(Name, _, _, _), Names),
-    sort(Names, Unique),
-    findall(P, ( member(N, Unique), check(N, P), dif(P, none) ), Problems),
-    (   Problems == []
-    ->  length(Unique, Count),
-        format("all ~d checks passed~n", [Count]),
-        halt
-    ;   report(Problems),
-        length(Problems, Failed),
-        format("~d checks failed~n", [Failed]),
-        halt(1)
-    ).
+    run_quads("tests/facet_text_test.pl", facet_text_test).
+
+:- initialization(run_test).
