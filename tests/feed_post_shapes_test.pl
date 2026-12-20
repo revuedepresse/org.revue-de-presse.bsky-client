@@ -2,6 +2,7 @@
 
 :- use_module(library(format)).
 :- use_module(library(lists)).
+:- use_module('quads', [run_quads/2]).
 
 :- use_module('../src/domain/events/app/bsky/feed/event_getAuthorFeed', [
     insert_record_args/9
@@ -53,67 +54,67 @@ null_embed(pairs([
 
 no_embed(pairs([])).
 
-args(Post, Outcome) :-
-    catch(
-        ( insert_record_args(Post, _, Handle, _, _, _, _, _, _)
-        -> Outcome = decoded(Handle)
-        ;  Outcome = failed ),
-        Error,
-        Outcome = thrown(Error)
-    ).
+% A post whose optional field is JSON null, and one whose required
+% field is.
+null_display_name_post(pairs([
+    string("post")-pairs([
+        string("uri")-string("at://did:plc:probe/app.bsky.feed.post/probe"),
+        string("author")-pairs([
+            string("handle")-string("probe.bsky.social"),
+            string("displayName")-null
+        ]),
+        string("record")-pairs([
+            string("text")-string("hello"),
+            string("createdAt")-string("2026-05-25T00:00:00Z")
+        ])
+    ])
+])).
 
-check(Label, Outcome, Expected) :-
-    (   Outcome = Expected
-    ->  format("[ok] ~s~n", [Label])
-    ;   format("[KO] ~s: ~q~n", [Label, Outcome]) ).
+null_text_post(pairs([
+    string("post")-pairs([
+        string("uri")-string("at://did:plc:probe/app.bsky.feed.post/probe"),
+        string("author")-pairs([string("handle")-string("probe.bsky.social")]),
+        string("record")-pairs([
+            string("text")-null,
+            string("createdAt")-string("2026-05-25T00:00:00Z")
+        ])
+    ])
+])).
+
+% A post holding JSON nulls decodes.
+?- null_embed(Embed),
+   make_post("probe.bsky.social", Embed, Post),
+   insert_record_args(Post, _DisplayName, Handle, _Text, _Uri, _CreatedAt, _Links, _Facets, _Embeds).
+   Handle = "probe.bsky.social".
+
+% A null optional field takes its default rather than the null.
+?- null_display_name_post(Post),
+   insert_record_args(Post, DisplayName, _Handle, _Text, _Uri, _CreatedAt, _Links, _Facets, _Embeds).
+   DisplayName = "".
+
+% A null required field labels the post malformed, naming the field.
+?- null_text_post(Post),
+   catch(insert_record_args(Post, _DisplayName, _Handle, _Text, _Uri, _CreatedAt, _Links, _Facets, _Embeds),
+         E,
+         true).
+   E = malformed_post(missing_field(text)).
+
+% A handle of 32 characters is kept, and one of 34 is not.
+?- length(Fits, 32),
+   maplist(=(a), Fits),
+   no_embed(NoEmbed),
+   make_post(Fits, NoEmbed, Post),
+   insert_record_args(Post, _DisplayName, Handle, _Text, _Uri, _CreatedAt, _Links, _Facets, _Embeds).
+   Handle = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".
+
+?- no_embed(NoEmbed),
+   make_post("someone.mastodon.social.ap.brid.gy", NoEmbed, Post),
+   catch(insert_record_args(Post, _DisplayName, _Handle, _Text, _Uri, _CreatedAt, _Links, _Facets, _Embeds),
+         E,
+         true).
+   E = malformed_post(handle_too_long("someone.mastodon.social.ap.brid.gy")).
 
 run_test :-
-    null_embed(NullEmbed),
-    no_embed(NoEmbed),
-    make_post("probe.bsky.social", NullEmbed, NullPost),
-    args(NullPost, NullOutcome),
-    check("a post holding JSON nulls decodes", NullOutcome, decoded("probe.bsky.social")),
-
-    NullName = pairs([
-        string("post")-pairs([
-            string("uri")-string("at://did:plc:probe/app.bsky.feed.post/probe"),
-            string("author")-pairs([
-                string("handle")-string("probe.bsky.social"),
-                string("displayName")-null
-            ]),
-            string("record")-pairs([
-                string("text")-string("hello"),
-                string("createdAt")-string("2026-05-25T00:00:00Z")
-            ])
-        ])
-    ]),
-    catch(insert_record_args(NullName, DisplayName, _, _, _, _, _, _, _), E, DisplayName = thrown(E)),
-    check("a null optional field takes its default", DisplayName, []),
-
-    NullText = pairs([
-        string("post")-pairs([
-            string("uri")-string("at://did:plc:probe/app.bsky.feed.post/probe"),
-            string("author")-pairs([string("handle")-string("probe.bsky.social")]),
-            string("record")-pairs([
-                string("text")-null,
-                string("createdAt")-string("2026-05-25T00:00:00Z")
-            ])
-        ])
-    ]),
-    args(NullText, NullTextOutcome),
-    check("a null required field labels the post malformed",
-          NullTextOutcome, thrown(malformed_post(missing_field(text)))),
-
-    length(Fits, 32), maplist(=(a), Fits),
-    make_post(Fits, NoEmbed, FitsPost),
-    args(FitsPost, FitsOutcome),
-    check("a 32-character handle is kept", FitsOutcome, decoded(Fits)),
-
-    Long = "someone.mastodon.social.ap.brid.gy",
-    make_post(Long, NoEmbed, LongPost),
-    args(LongPost, LongOutcome),
-    check("a handle over 32 characters is labelled malformed",
-          LongOutcome, thrown(malformed_post(handle_too_long(Long)))),
-    format("[OK] feed_post_shapes_test done~n", []).
+    run_quads("tests/feed_post_shapes_test.pl", feed_post_shapes_test).
 
 :- initialization(run_test).

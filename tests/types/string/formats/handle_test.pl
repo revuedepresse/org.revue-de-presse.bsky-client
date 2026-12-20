@@ -1,296 +1,120 @@
+% What a handle is, written as the toplevel says it. The quads below
+% are the test: tests/quads.pl reads them back out of this file.
+%
+% Where a rule depends on the environment, the query sets it: the old
+% form set it between cases, which left the rules depending on the
+% order the cases happened to run in.
+
 :- module(handle_test, [main/0]).
 
 :- use_module(library(lists)).
 :- use_module(library(os)).
-:- use_module(library(si)).
 
-:- use_module('../../../../src/assert', [
-    assert/4,
-    run_test_suite/2
-]).
 :- use_module('../../../../src/types/string/formats/handle').
+:- use_module('../../../quads', [run_quads/2]).
 
-test(Spec) :-
-    Spec = 'handle:has_at_most_253_characters:failing',
-    append([
-            "0123401234012340123401234012340123401234012340123401234012340123401234012340123401234012340123401234",
-            "0123401234012340123401234012340123401234012340123401234012340123401234012340123401234012340123401234",
-            "123401234012340123401234012340123401234012340123401234"
-        ],
-        SubjectCounting254Chars
-    ),
+% A handle is at most 253 characters. 254 is one too many.
+?- append(["0123401234012340123401234012340123401234012340123401234012340123401234012340123401234012340123401234",
+           "0123401234012340123401234012340123401234012340123401234012340123401234012340123401234012340123401234",
+           "123401234012340123401234012340123401234012340123401234"], Subject),
+   \+ handle:has_valid_length(Subject).
+   true.
 
-    assert(
-        Spec,
-        (\+ (handle:has_valid_length(SubjectCounting254Chars)), AtMost253Characters = false),
-        at_most253_characters:false,
-        at_most253_characters:AtMost253Characters
-    ).
+?- append(["0123401234012340123401234012340123401234012340123401234012340123401234012340123401234012340123401234",
+           "0123401234012340123401234012340123401234012340123401234012340123401234012340123401234012340123401234",
+           "12340123401234012340123401234012340123401234012340123"], Subject),
+   handle:has_valid_length(Subject).
+   true.
 
-test(Spec) :-
-    Spec = 'handle:has_at_most_253_characters:succeeding',
-    append([
-            "0123401234012340123401234012340123401234012340123401234012340123401234012340123401234012340123401234",
-            "0123401234012340123401234012340123401234012340123401234012340123401234012340123401234012340123401234",
-            "12340123401234012340123401234012340123401234012340123"
-        ],
-        SubjectCounting253Chars
-    ),
+% Two labels at least.
+?- catch(handle:has_two_labels_at_least("jay"), E, true).
+   E = error_must_have_two_labels_at_least.
 
-    assert(
-        Spec,
-        (handle:has_valid_length(SubjectCounting253Chars), AtMost253Characters = true),
-        at_most253_characters:true,
-        at_most253_characters:AtMost253Characters
-    ).
+?- handle:has_two_labels_at_least("jay.bsky").
+   true.
 
-test(Spec) :-
-    Spec = 'handle:has_at_least_two_labels:failing',
-    assert(
-        Spec,
-        catch(
-            handle:has_two_labels_at_least("jay"),
-            E,
-            true
-        ),
-        'error_must_have_two_labels_at_least',
-        E
-    ).
+% Neither a leading nor a trailing period.
+?- catch(handle:has_no_proceeding_ascii_period(".jay.bsky"), E, true).
+   E = error_must_not_start_with('.').
 
-test(Spec) :-
-    Spec = 'handle:has_at_least_two_labels:succeeding',
-    assert(
-        Spec,
-        (handle:has_two_labels_at_least("jay.bsky"), AtLeastTwoLabels = true),
-        at_least_two_labels:true,
-        at_least_two_labels:AtLeastTwoLabels
-    ).
+?- handle:has_no_proceeding_ascii_period("jay.bsky").
+   true.
 
-test(Spec) :-
-    Spec = 'handle:has_no_proceeding_ascii_period:failing',
-    assert(
-        Spec,
-        catch(
-            handle:has_no_proceeding_ascii_period(".jay.bsky"),
-            E,
-            true
-        ),
-        error_must_not_start_with('.'),
-        E
-    ).
+?- catch(handle:has_no_trailing_ascii_period("jay.bsky."), E, true).
+   E = error_must_not_end_with('.').
 
-test(Spec) :-
-    Spec = 'handle:has_no_proceeding_ascii_period:succeeding',
-    assert(
-        Spec,
-        (handle:has_no_proceeding_ascii_period("jay.bsky"), NoProceedingAsciiPeriod = true),
-        no_proceeding_ascii_period:true,
-        no_proceeding_ascii_period:NoProceedingAsciiPeriod
-    ).
+?- handle:has_no_trailing_ascii_period("jay.bsky").
+   true.
 
-test(Spec) :-
-    Spec = 'handle:has_no_trailing_ascii_period:failing',
-    assert(
-        Spec,
-        catch(
-            handle:has_no_trailing_ascii_period("jay.bsky."),
-            E,
-            true
-        ),
-        error_must_not_end_with('.'),
-        E
-    ).
+% A label of 64 characters is one too long; 63 passes.
+?- catch(handle:with_labels_having_valid_length("0123401234012340123401234012340123401234012340123401234012340123.0"), E, true).
+   E = invalid_label_length.
 
-test(Spec) :-
-    Spec = 'handle:has_no_trailing_ascii_period:succeeding',
-    assert(
-        Spec,
-        (handle:has_no_trailing_ascii_period("jay.bsky"), NoTrailingAsciiPeriod = true),
-        no_trailing_ascii_period:true,
-        no_trailing_ascii_period:NoTrailingAsciiPeriod
-    ).
+?- handle:with_labels_having_valid_length("012340123401234012340123401234012340123401234012340123401234012.0").
+   true.
 
-test(Spec) :-
-    Spec = 'handle:with_labels_having_valid_length:failing',
-    assert(
-        Spec,
-        catch(
-            handle:with_labels_having_valid_length("0123401234012340123401234012340123401234012340123401234012340123.0"),
-            E,
-            true
-        ),
-        'invalid_label_length',
-        E
-    ).
+% Which characters a label may carry, and what it may begin or end on.
+?- catch(handle:has_only_allowed_chars("jo@hn"), type_error(Message), true).
+   Message = 'Subject must contain only allowed characters.'.
 
-test(Spec) :-
-    Spec = 'handle:with_labels_having_valid_length:succeeding',
-    assert(
-        Spec,
-        (handle:with_labels_having_valid_length("012340123401234012340123401234012340123401234012340123401234012.0"), LabelsHaveValidLength = true),
-        true,
-        LabelsHaveValidLength
-    ).
+% The atom is parenthesised because Scryer reads a trailing `-`, quoted
+% or not, as a prefix operator still waiting for its argument.
+?- catch(handle:not_starting_with_hyphen("-john"), error_must_not_start_with(C), true).
+   C = (-).
 
-test(Spec) :-
-    Spec = 'handle:has_only_allowed_chars:failing',
-    assert(
-        Spec,
-        catch(handle:has_only_allowed_chars("jo@hn"), type_error(Message), true),
-        'Subject must contain only allowed characters.',
-        Message
-    ).
+% not_ending_with_hyphen/1 is what carries this rule. The case this
+% replaces asked has_only_allowed_chars/1, which does not enforce it and
+% does not throw -- and passed anyway, because the old assertion
+% compared its expected atom against an unbound variable by unification.
+?- catch(handle:not_ending_with_hyphen("john-"), error_must_not_end_with(C), true).
+   C = (-).
 
-test(Spec) :-
-    Spec = 'handle:not_starting_with_hyphen:failing',
-    assert(
-        Spec,
-        catch(handle:not_starting_with_hyphen("-john"), error_must_not_start_with(C), true),
-        '-',
-        C
-    ).
+?- handle:not_ending_with_hyphen("john").
+   true.
 
-test(Spec) :-
-    Spec = 'handle:not_end_with_hyphen:failing',
-    assert(
-        Spec,
-        catch(handle:has_only_allowed_chars("john-"), error_must_not_end_with(C), true),
-        '-',
-        C
-    ).
+?- catch(handle:not_starting_with_digit("0john"), E, true).
+   E = error_must_not_start_with_digit.
 
-test(Spec) :-
-    Spec = 'handle:not_starting_with_digit:failing',
-    assert(
-        Spec,
-        catch(handle:not_starting_with_digit("0john"), E, true),
-        'error_must_not_start_with_digit',
-        E
-    ).
+?- handle:not_starting_with_digit("j0ohn").
+   true.
 
-test(Spec) :-
-    Spec = 'handle:not_starting_with_digit:succeeding',
-    assert(
-        Spec,
-        (handle:not_starting_with_digit("j0ohn"), NotStartingWithDigit = true),
-        not_starting_with_digit:true,
-        not_starting_with_digit:NotStartingWithDigit
-    ).
+% `test` is a handle's top-level domain in development and in testing,
+% and is not one in production.
+?- setenv("ENVIRONMENT", "development"), handle:not_disallowed_top_level_domain("test").
+   true.
 
-test(Spec) :-
-    Spec = 'handle:not_disallowed_top_level_domain:succeeding:1',
-    setenv("ENVIRONMENT", "development"),
-    assert(
-        Spec,
-        (handle:not_disallowed_top_level_domain("test"), NotDisallowedTopLevelDomain = true),
-        not_disallowed_top_level_domain:true,
-        not_disallowed_top_level_domain:NotDisallowedTopLevelDomain
-    ).
+?- setenv("ENVIRONMENT", "testing"), handle:not_disallowed_top_level_domain("test").
+   true.
 
-test(Spec) :-
-    Spec = 'handle:not_disallowed_top_level_domain:failing:1',
-    setenv("ENVIRONMENT", "production"),
-    assert(
-        Spec,
-        catch(handle:not_disallowed_top_level_domain("test"), E, true),
-        disallowed_top_level_domain("test"),
-        E
-    ).
+?- setenv("ENVIRONMENT", "production"),
+   catch(handle:not_disallowed_top_level_domain("test"), E, true).
+   E = disallowed_top_level_domain("test").
 
-test(Spec) :-
-    Spec = 'handle:not_disallowed_top_level_domain:failing:2',
-    setenv("ENVIRONMENT", "testing"),
-    assert(
-        Spec,
-        catch(handle:not_disallowed_top_level_domain("arpa"), E, true),
-        disallowed_top_level_domain("arpa"),
-        E
-    ).
+% `arpa` is disallowed whichever environment this runs in.
+?- setenv("ENVIRONMENT", "testing"),
+   catch(handle:not_disallowed_top_level_domain("arpa"), E, true).
+   E = disallowed_top_level_domain("arpa").
 
-test(Spec) :-
-    Spec = 'handle:not_disallowed_top_level_domain:succeeding:2',
-    setenv("ENVIRONMENT", "testing"),
-    assert(
-        Spec,
-        (handle:not_disallowed_top_level_domain("test"), NotDisallowedTopLevelDomain = true),
-        not_disallowed_top_level_domain:true,
-        not_disallowed_top_level_domain:NotDisallowedTopLevelDomain
-    ).
+% The rule reaches the last label of a handle, not only a bare domain.
+?- setenv("ENVIRONMENT", "production"),
+   catch(handle:with_last_label_distinct_from_disallowed_top_level_domain("joe.onion"), E, true).
+   E = disallowed_top_level_domain("onion").
 
-test(Spec) :-
-    Spec = 'handle:with_last_label_distinct_from_disallowed_top_level_domain:failing',
-    setenv("ENVIRONMENT", "production"),
-    assert(
-        Spec,
-        catch(handle:with_last_label_distinct_from_disallowed_top_level_domain("joe.onion"), E, true),
-        disallowed_top_level_domain("onion"),
-        E
-    ).
+% And all of it together.
+?- catch(handle:is_valid_handle("test.-0fr"), E, true).
+   E = error_must_not_start_with(-).
 
-test(Spec) :-
-    Spec = 'handle:is_valid_handle:failing:1',
-    assert(
-        Spec,
-        catch(handle:is_valid_handle("test.-0fr"), E, true),
-        is_valid_handle:error_must_not_start_with(-),
-        is_valid_handle:E
-    ).
+?- catch(handle:is_valid_handle("test.0-.fr"), E, true).
+   E = error_must_not_end_with(-).
 
-test(Spec) :-
-    Spec = 'handle:is_valid_handle:failing:2',
-    assert(
-        Spec,
-        catch(handle:is_valid_handle("test.0-.fr"), E, true),
-        is_valid_handle:error_must_not_end_with(-),
-        is_valid_handle:E
-    ).
+?- catch(handle:is_valid_handle("test.0fr"), E, true).
+   E = error_must_not_start_with_digit.
 
-test(Spec) :-
-    Spec = 'handle:is_valid_handle:failing:3',
-    assert(
-        Spec,
-        catch(handle:is_valid_handle("test.0fr"), E, true),
-        is_valid_handle:error_must_not_start_with_digit,
-        is_valid_handle:E
-    ).
-
-test(Spec) :-
-    Spec = 'handle:is_valid_handle:succeeding',
-    assert(
-        Spec,
-        (handle:is_valid_handle("test.fr"), IsValidHandle = true),
-        is_valid_handle:true,
-        is_valid_handle:IsValidHandle
-    ).
+?- setenv("ENVIRONMENT", "production"), handle:is_valid_handle("test.fr").
+   true.
 
 main :-
     setenv("LOG_LEVEL", "info"),
-    Specs = [
-        'handle:has_at_most_253_characters:failing',
-        'handle:has_at_most_253_characters:succeeding',
-        'handle:has_at_least_two_labels:failing',
-        'handle:has_at_least_two_labels:succeeding',
-        'handle:has_no_proceeding_ascii_period:failing',
-        'handle:has_no_proceeding_ascii_period:succeeding',
-        'handle:has_no_trailing_ascii_period:failing',
-        'handle:has_no_trailing_ascii_period:succeeding',
-        'handle:with_labels_having_valid_length:failing',
-        'handle:with_labels_having_valid_length:succeeding',
-        'handle:has_only_allowed_chars:failing',
-        'handle:not_starting_with_hyphen:failing',
-        'handle:not_end_with_hyphen:failing',
-        'handle:not_starting_with_digit:failing',
-        'handle:not_starting_with_digit:succeeding',
-        'handle:not_disallowed_top_level_domain:failing:1',
-        'handle:not_disallowed_top_level_domain:failing:2',
-        'handle:not_disallowed_top_level_domain:succeeding:1',
-        'handle:not_disallowed_top_level_domain:succeeding:2',
-        'handle:with_last_label_distinct_from_disallowed_top_level_domain:failing',
-        'handle:is_valid_handle:failing:1',
-        'handle:is_valid_handle:failing:2',
-        'handle:is_valid_handle:failing:3',
-        'handle:is_valid_handle:succeeding'
-    ],
-    run_test_suite(handle_test, Specs).
+    run_quads("tests/types/string/formats/handle_test.pl", handle_test).
 
 :- initialization(main).

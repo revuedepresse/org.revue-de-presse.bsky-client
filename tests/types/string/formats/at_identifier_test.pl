@@ -1,191 +1,67 @@
+% What an at-identifier is, written as the toplevel says it: a query,
+% and the answer it gives. The quads are the test -- tests/quads.pl
+% reads them back out of this file and checks each against the module
+% imported below.
+
 :- module(at_identifier_test, [main/0]).
 
 :- use_module(library(os)).
+
 :- use_module('../../../../src/types/string/formats/at_identifier').
+:- use_module('../../../quads', [run_quads/2]).
 
-:- use_module('../../../../src/assert', [
-    assert/4,
-    run_test_suite/2
-]).
+% A handle is a valid at-identifier.
+?- at_identifier:is_valid_at_identifier("i9.A-3").
+   true.
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:1',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("i%3A"),
-            E,
-            true
-        ),
-        error_must_have_two_labels_at_least,
-        E
-    ).
+% So is a DID, down to the underscore a DID may end on.
+?- at_identifier:is_valid_at_identifier("did:web:i%3Ad_").
+   true.
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:2',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("i%.3A"),
-            E,
-            true
-        ),
-        type_error('Subject must contain only allowed characters.'),
-        E
-    ).
+% A handle needs two labels.
+?- catch(at_identifier:is_valid_at_identifier("i%3A"), E, true).
+   E = error_must_have_two_labels_at_least.
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:3',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("i9.3A"),
-            E,
-            true
-        ),
-        error_must_not_start_with_digit,
-        E
-    ).
+% Percent signs are not among the characters a label may carry.
+?- catch(at_identifier:is_valid_at_identifier("i%.3A"), E, true).
+   E = type_error('Subject must contain only allowed characters.').
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:4',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("i9.-3A"),
-            E,
-            true
-        ),
-        error_must_not_start_with(-),
-        E
-    ).
+% A label does not start with a digit, nor with a hyphen, nor end on one.
+?- catch(at_identifier:is_valid_at_identifier("i9.3A"), E, true).
+   E = error_must_not_start_with_digit.
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:5',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("i9.3A-"),
-            E,
-            true
-        ),
-        error_must_not_end_with(-),
-        E
-    ).
+?- catch(at_identifier:is_valid_at_identifier("i9.-3A"), E, true).
+   E = error_must_not_start_with(-).
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:succeeding:1',
-    assert(
-        Spec,
-        (at_identifier:is_valid_at_identifier("i9.A-3"), IsValidAtIdentifier = true),
-        is_valid_at_identifier:true,
-        is_valid_at_identifier:IsValidAtIdentifier
-    ).
+?- catch(at_identifier:is_valid_at_identifier("i9.3A-"), E, true).
+   E = error_must_not_end_with(-).
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:6',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("did:"),
-            E,
-            true
-        ),
-        'error_must_not_be_empty',
-        E
-    ).
+% `did:` and nothing else is empty where a method belongs.
+?- catch(at_identifier:is_valid_at_identifier("did:"), E, true).
+   E = error_must_not_be_empty.
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:7',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("did:method"),
-            E,
-            true
-        ),
-        'error_not_enough_segments',
-        E
-    ).
+% A DID is three segments: the scheme, a method and an identifier.
+?- catch(at_identifier:is_valid_at_identifier("did:method"), E, true).
+   E = error_not_enough_segments.
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:8',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("did:method:id"),
-            E,
-            true
-        ),
-        'error_method_must_be_supported',
-        E
-    ).
+% And the method is one of those this collector knows.
+?- catch(at_identifier:is_valid_at_identifier("did:method:id"), E, true).
+   E = error_method_must_be_supported.
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:9',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("did:web:i%10d"),
-            E,
-            true
-        ),
-        'error_invalid_percent_encoding',
-        E
-    ).
+% A percent escape takes two hexadecimal digits, and cannot be the last
+% thing in the identifier.
+?- catch(at_identifier:is_valid_at_identifier("did:web:i%10d"), E, true).
+   E = error_invalid_percent_encoding.
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:10',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("did:web:i%30d%"),
-            E,
-            true
-        ),
-        error_identifier_must_not_end_with('%'),
-        E
-    ).
+?- catch(at_identifier:is_valid_at_identifier("did:web:i%30d%"), E, true).
+   E = error_identifier_must_not_end_with('%').
 
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:failing:11',
-    assert(
-        Spec,
-        catch(
-            at_identifier:is_valid_at_identifier("did:web:i%3Ad:"),
-            E,
-            true
-        ),
-        error_must_not_be_empty,
-        E
-    ).
-
-test(Spec) :-
-    Spec = 'at_identifier:is_valid_at_identifier:succeeding:2',
-    assert(
-        Spec,
-        (at_identifier:is_valid_at_identifier("did:web:i%3Ad_"), IsValidAtIdentifier = true),
-        is_valid_at_identifier:true,
-        is_valid_at_identifier:IsValidAtIdentifier
-    ).
+% A trailing colon leaves the last segment empty.
+?- catch(at_identifier:is_valid_at_identifier("did:web:i%3Ad:"), E, true).
+   E = error_must_not_be_empty.
 
 main :-
     setenv("ENVIRONMENT", "production"),
-    Specs = [
-        'at_identifier:is_valid_at_identifier:failing:1',
-        'at_identifier:is_valid_at_identifier:failing:2',
-        'at_identifier:is_valid_at_identifier:failing:3',
-        'at_identifier:is_valid_at_identifier:failing:4',
-        'at_identifier:is_valid_at_identifier:failing:5',
-        'at_identifier:is_valid_at_identifier:succeeding:1',
-        'at_identifier:is_valid_at_identifier:failing:6',
-        'at_identifier:is_valid_at_identifier:failing:7',
-        'at_identifier:is_valid_at_identifier:failing:8',
-        'at_identifier:is_valid_at_identifier:failing:9',
-        'at_identifier:is_valid_at_identifier:failing:10',
-        'at_identifier:is_valid_at_identifier:failing:11',
-        'at_identifier:is_valid_at_identifier:succeeding:2'
-    ],
-    run_test_suite(at_identifier_test, Specs).
+    run_quads("tests/types/string/formats/at_identifier_test.pl", at_identifier_test).
 
 :- initialization(main).

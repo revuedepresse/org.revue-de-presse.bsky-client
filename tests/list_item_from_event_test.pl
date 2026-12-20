@@ -7,10 +7,6 @@
 :- use_module(library(pio)).
 :- use_module(library(serialization/json)).
 
-:- use_module('../src/assert', [
-    assert/4,
-    run_test_suite/2
-]).
 :- use_module('../src/infrastructure/repository/repository_list_item', [
     from_event/2
 ]).
@@ -18,6 +14,7 @@
     char_code_at/2,
     wrapped_pairs_to_assoc/2
 ]).
+:- use_module('quads', [run_quads/2]).
 
 /*
 Each list item is stored as an event whose payload from_event/2 decodes
@@ -51,54 +48,39 @@ fixture_items(Items) :-
     phrase(json_chars(pairs(Pairs)), Body),
     member(string("items")-list(Items), Pairs).
 
-test(Spec) :-
-    Spec = 'list_item_from_event:every_coop_medias_member_decodes',
-    fixture_items(Items),
-    foldl(undecodable, Items, [], Undecodable),
-    assert(Spec, true, [], Undecodable).
-test(Spec) :-
-    Spec = 'list_item_from_event:a_member_without_chat_settings_decodes',
-    fixture_items(Items),
-    member(Item, Items),
-    item_payload(Item, "vert.eco", Payload),
-    (   from_event(Payload, row(_, _, Did, Handle, DisplayName))
-    ->  Outcome = decoded(Did, Handle, DisplayName)
-    ;   Outcome = failed
-    ),
-    assert(Spec, true, decoded("did:plc:ittis6mfcchi54qe7m7d5mun", "vert.eco", "Vert, le média 💚"), Outcome).
+% Every member of the list decodes: a member that does not never gets a
+% weaving_user row, and its posts are never ranked.
+?- fixture_items(Items), foldl(undecodable, Items, [], Undecodable).
+   Undecodable = [].
 
-test(Spec) :-
-    Spec = 'list_item_from_event:a_member_without_a_display_name_takes_its_handle',
-    fixture_items(Items),
-    member(Item, Items),
-    item_payload(Item, "lezephyrmag.bsky.social", Payload),
-    (   from_event(Payload, row(_, _, _, _, DisplayName))
-    ->  Outcome = decoded(DisplayName)
-    ;   Outcome = failed
-    ),
-    assert(Spec, true, decoded("lezephyrmag.bsky.social"), Outcome).
-test(Spec) :-
-    Spec = 'list_item_from_event:a_member_without_an_associated_object_decodes',
-    fixture_items(Items),
-    member(Item, Items),
-    item_payload(Item, "vert.eco", _),
-    Item = pairs(ItemPairs),
-    select(string("subject")-pairs(SubjectPairs), ItemPairs, OtherItemPairs),
-    select(string("associated")-_, SubjectPairs, SubjectPairsWithoutAssociated),
-    item_payload(pairs([string("subject")-pairs(SubjectPairsWithoutAssociated)|OtherItemPairs]), "vert.eco", Payload),
-    (   from_event(Payload, row(_, _, Did, Handle, _))
-    ->  Outcome = decoded(Did, Handle)
-    ;   Outcome = failed
-    ),
-    assert(Spec, true, decoded("did:plc:ittis6mfcchi54qe7m7d5mun", "vert.eco"), Outcome).
+% A profile whose "associated" object carries no "chat", only an
+% "activitySubscription", still decodes.
+?- fixture_items(Items),
+   member(Item, Items),
+   item_payload(Item, "vert.eco", Payload),
+   from_event(Payload, row(_Id, _ListId, Did, Handle, DisplayName)).
+   Did = "did:plc:ittis6mfcchi54qe7m7d5mun", Handle = "vert.eco", DisplayName = "Vert, le média 💚".
+
+% A member with no display name of its own is known by its handle.
+?- fixture_items(Items),
+   member(Item, Items),
+   item_payload(Item, "lezephyrmag.bsky.social", Payload),
+   from_event(Payload, row(_Id, _ListId, _Did, _Handle, DisplayName)).
+   DisplayName = "lezephyrmag.bsky.social".
+
+% And a profile with no "associated" object at all decodes.
+?- fixture_items(Items),
+   member(Item, Items),
+   item_payload(Item, "vert.eco", _AnyPayload),
+   Item = pairs(ItemPairs),
+   select(string("subject")-pairs(SubjectPairs), ItemPairs, OtherItemPairs),
+   select(string("associated")-_Associated, SubjectPairs, SubjectPairsWithoutAssociated),
+   item_payload(pairs([string("subject")-pairs(SubjectPairsWithoutAssociated)|OtherItemPairs]),
+                "vert.eco", Payload),
+   from_event(Payload, row(_Id2, _ListId2, Did, Handle, _DisplayName)).
+   Did = "did:plc:ittis6mfcchi54qe7m7d5mun", Handle = "vert.eco".
 
 main :-
-    Specs = [
-        'list_item_from_event:every_coop_medias_member_decodes',
-        'list_item_from_event:a_member_without_chat_settings_decodes',
-        'list_item_from_event:a_member_without_a_display_name_takes_its_handle',
-        'list_item_from_event:a_member_without_an_associated_object_decodes'
-    ],
-    run_test_suite(list_item_from_event_test, Specs).
+    run_quads("tests/list_item_from_event_test.pl", list_item_from_event_test).
 
 :- initialization(main).

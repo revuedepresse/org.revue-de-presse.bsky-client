@@ -1,34 +1,19 @@
+% Two pieces of text are the same text, or say which two they were.
+% The quads below are the test: tests/quads.pl reads them back out of
+% this file.
+
 :- module(same_si_test, [main/0]).
 
-:- use_module('../../../../src/assert', [
-    assert/4,
-    run_test_suite/2
-]).
 :- use_module('../../../../src/types/string/formats/same_si').
+:- use_module('../../../quads', [run_quads/2]).
 
-test(Spec) :-
-    Spec = 'same_si:failing',
-    assert(
-        Spec,
-        catch(same_si:same_si("%", "i"), E, true),
-        error_must_be_same("%", "i"),
-        E
-    ).
+?- catch(same_si:same_si("%", "i"), E, true).
+   E = error_must_be_same("%", "i").
 
-test(Spec) :-
-    Spec = 'same_si:succeeding',
-    assert(
-        Spec,
-        (same_si:same_si("%", "%"), AreSame = true),
-        are_same:true,
-        are_same:AreSame
-    ).
+?- same_si:same_si("%", "%").
+   true.
 
 main :-
-    Specs = [
-        'same_si:failing',
-        'same_si:succeeding'
-    ],
-    run_test_suite(same_si_test, Specs).
+    run_quads("tests/types/string/formats/same_si_test.pl", same_si_test).
 
 :- initialization(main).

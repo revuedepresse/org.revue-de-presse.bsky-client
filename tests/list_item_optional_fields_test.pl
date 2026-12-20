@@ -3,13 +3,10 @@
 :- use_module(library(charsio)).
 :- use_module(library(lists)).
 
-:- use_module('../src/assert', [
-    assert/4,
-    run_test_suite/2
-]).
 :- use_module('../src/infrastructure/repository/repository_list_item', [
     from_event/2
 ]).
+:- use_module('quads', [run_quads/2]).
 
 /*
 Regression: importing a list stopped at its 17th member and persisted
@@ -60,32 +57,18 @@ with_avatar(Pairs) :-
 
 without_avatar(Pairs) :-
     Pairs = "string(\"did\")-string(\"did:plc:6sjvlpkzvlxd72k2arsv22yd\"),string(\"handle\")-string(\"serialmapper.bsky.social\"),string(\"displayName\")-string(\"S\"),string(\"description\")-string(\"d\"),string(\"createdAt\")-string(\"2026-01-01T00:00:00Z\"),string(\"indexedAt\")-string(\"2026-01-01T00:00:00Z\")".
+?- with_avatar(Pairs),
+   payload(Pairs, Payload),
+   from_event(Payload, row(Avatar, _ListId, _Did, Handle, _DisplayName)).
+   Avatar = "https://cdn.example/a.jpg", Handle = "a.bsky.social".
 
-test(Spec) :-
-    Spec = 'list_item_optional_fields:a_member_with_an_avatar_keeps_it',
-    with_avatar(Pairs),
-    payload(Pairs, Payload),
-    (   from_event(Payload, row(Avatar, _, _, Handle, _))
-    ->  Outcome = decoded(Avatar, Handle)
-    ;   Outcome = failed
-    ),
-    assert(Spec, true, decoded("https://cdn.example/a.jpg", "a.bsky.social"), Outcome).
-
-test(Spec) :-
-    Spec = 'list_item_optional_fields:a_member_without_an_avatar_is_still_read',
-    without_avatar(Pairs),
-    payload(Pairs, Payload),
-    (   from_event(Payload, row(Avatar, _, _, Handle, _))
-    ->  Outcome = decoded(Avatar, Handle)
-    ;   Outcome = failed
-    ),
-    assert(Spec, true, decoded(" ", "serialmapper.bsky.social"), Outcome).
+% A member with no avatar is still read, and takes the placeholder.
+?- without_avatar(Pairs),
+   payload(Pairs, Payload),
+   from_event(Payload, row(Avatar, _ListId, _Did, Handle, _DisplayName)).
+   Avatar = " ", Handle = "serialmapper.bsky.social".
 
 main :-
-    Specs = [
-        'list_item_optional_fields:a_member_with_an_avatar_keeps_it',
-        'list_item_optional_fields:a_member_without_an_avatar_is_still_read'
-    ],
-    run_test_suite(list_item_optional_fields_test, Specs).
+    run_quads("tests/list_item_optional_fields_test.pl", list_item_optional_fields_test).
 
 :- initialization(main).
