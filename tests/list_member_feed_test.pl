@@ -3,15 +3,12 @@
 :- use_module(library(lists)).
 :- use_module(library(os)).
 
-:- use_module('../src/assert', [
-    assert/4,
-    run_test_suite/2
-]).
 :- use_module('../src/app/bsky/graph/getList', [
     import_member_feed/2,
     member_feed/2,
     member_feeds/1
 ]).
+:- use_module('quads', [run_quads/2]).
 
 /*
 Importing a list also fetches each member's recent posts. Recording the
@@ -55,67 +52,42 @@ failing_feed(_Actor, _Props) :- fail.
 throwing_feed(_Actor, _Props) :- throw(failed_http_request(probe, [], 429)).
 succeeding_feed(_Actor, fetched).
 
-outcome(Goal, Outcome) :-
-    (   catch(member_feed(Goal, "did:plc:probe"), E, (Outcome = threw(E), true))
-    ->  ( var(Outcome) -> Outcome = succeeded ; true )
-    ;   Outcome = failed
-    ).
+% Recording a membership does not depend on the fetch: member_feed/2
+% succeeds whether the fetch fails, throws or works.
+?- member_feed(list_member_feed_test:failing_feed, "did:plc:probe").
+   true.
 
-test(Spec) :-
-    Spec = 'list_member_feed:a_failing_fetch_does_not_fail_the_import',
-    outcome(list_member_feed_test:failing_feed, Outcome),
-    assert(Spec, true, succeeded, Outcome).
-test(Spec) :-
-    Spec = 'list_member_feed:a_throwing_fetch_does_not_abort_the_import',
-    outcome(list_member_feed_test:throwing_feed, Outcome),
-    assert(Spec, true, succeeded, Outcome).
-test(Spec) :-
-    Spec = 'list_member_feed:a_successful_fetch_succeeds',
-    outcome(list_member_feed_test:succeeding_feed, Outcome),
-    assert(Spec, true, succeeded, Outcome).
+?- member_feed(list_member_feed_test:throwing_feed, "did:plc:probe").
+   true.
 
-test(Spec) :-
-    Spec = 'list_member_feed:member_feeds_are_off_by_default',
-    option(unset, Option),
-    assert(Spec, true, off, Option).
-test(Spec) :-
-    Spec = 'list_member_feed:an_empty_setting_means_off',
-    option("", Option),
-    assert(Spec, true, off, Option).
-test(Spec) :-
-    Spec = 'list_member_feed:zero_means_off',
-    option("0", Option),
-    assert(Spec, true, off, Option).
-test(Spec) :-
-    Spec = 'list_member_feed:one_turns_member_feeds_on',
-    option("1", Option),
-    assert(Spec, true, on, Option).
-test(Spec) :-
-    Spec = 'list_member_feed:any_other_setting_is_refused',
-    option("yes", Option),
-    assert(Spec, true, refused, Option).
-test(Spec) :-
-    Spec = 'list_member_feed:the_import_does_not_fetch_feeds_by_default',
-    feed_fetches(unset, Count),
-    assert(Spec, true, 0, Count).
-test(Spec) :-
-    Spec = 'list_member_feed:the_import_fetches_feeds_when_opted_in',
-    feed_fetches("1", Count),
-    assert(Spec, true, 1, Count).
+?- member_feed(list_member_feed_test:succeeding_feed, "did:plc:probe").
+   true.
+
+% Member feeds are off unless the setting says otherwise, and a setting
+% that means neither is refused rather than read as one of them.
+?- option(unset, Option).
+   Option = off.
+
+?- option("", Option).
+   Option = off.
+
+?- option("0", Option).
+   Option = off.
+
+?- option("1", Option).
+   Option = on.
+
+?- option("yes", Option).
+   Option = refused.
+
+% And the import itself fetches nothing until it is opted into.
+?- feed_fetches(unset, Count).
+   Count = 0.
+
+?- feed_fetches("1", Count).
+   Count = 1.
 
 main :-
-    Specs = [
-        'list_member_feed:a_failing_fetch_does_not_fail_the_import',
-        'list_member_feed:a_throwing_fetch_does_not_abort_the_import',
-        'list_member_feed:a_successful_fetch_succeeds',
-        'list_member_feed:member_feeds_are_off_by_default',
-        'list_member_feed:an_empty_setting_means_off',
-        'list_member_feed:zero_means_off',
-        'list_member_feed:one_turns_member_feeds_on',
-        'list_member_feed:any_other_setting_is_refused',
-        'list_member_feed:the_import_does_not_fetch_feeds_by_default',
-        'list_member_feed:the_import_fetches_feeds_when_opted_in'
-    ],
-    run_test_suite(list_member_feed_test, Specs).
+    run_quads("tests/list_member_feed_test.pl", list_member_feed_test).
 
 :- initialization(main).
