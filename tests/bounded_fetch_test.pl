@@ -1,3 +1,4 @@
+:- use_module(library(files)).
 :- use_module(library(lists)).
 :- use_module(library(os)).
 
@@ -28,12 +29,19 @@ run_test :-
 % A peer that accepts the connection and then says nothing: the run
 % must give up at its own deadline, not at the watchdog's.
 scenario("silent", Endpoint) :-
+    once(fetch_files(Before)),
     catch(
         ( fetch_within(2, request(get, Endpoint, []), Response),
           check(false, answered_without_a_peer(Response)) ),
         Error,
         once(timed_out_cleanly(Error))
-    ).
+    ),
+    % A refusal throws, and a throw must not leave its config, body and
+    % status files behind: nothing else prunes that directory.
+    once(fetch_files(After)),
+    % Counts, not names: a failure here prints in one line instead of
+    % two screens of char lists.
+    check_eq(After, Before, left_no_files_behind).
 % And a peer that answers: the deadline must not cost us the fetch.
 scenario("answers", Endpoint) :-
     catch(
@@ -71,6 +79,13 @@ scenario("echoes", Endpoint) :-
         Error,
         check(false, refused_a_post(Error))
     ).
+
+% The fetch's own files, by the prefix temporary_file/2 gives them.
+fetch_files(HowMany) :-
+    getenv("TEMP_DIR", TempDir),
+    directory_files(TempDir, Entries),
+    findall(Entry, (member(Entry, Entries), append("fetch-", _, Entry)), Files),
+    length(Files, HowMany).
 
 timed_out_cleanly(request_timed_out(Seconds)) :-
     check_eq(Seconds, 2, gave_up_at_its_own_deadline).
