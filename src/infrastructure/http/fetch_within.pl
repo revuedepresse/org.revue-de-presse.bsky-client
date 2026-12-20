@@ -26,6 +26,7 @@ by every account on the machine.
 :- use_module(library(charsio)).
 :- use_module(library(files)).
 :- use_module(library(format)).
+:- use_module(library(iso_ext)).
 :- use_module(library(lists)).
 
 :- use_module('../../os_ext', [
@@ -55,14 +56,22 @@ fetch_within(Seconds, request(Method, Endpoint, RequestHeaders), Response) :-
     temporary_file("fetch-body", BodyPath),
     temporary_file("fetch-status", StatusPath),
     temporary_file("fetch-data", DataPath),
-    once(write_curl_config(ConfigPath, Seconds, Method, Endpoint, RequestHeaders,
-                           BodyPath, DataPath)),
+    % The files go whichever way the fetch goes. A refused one throws,
+    % and a throw that skipped the cleanup would leave three files per
+    % refusal in a directory nothing else prunes.
+    setup_call_cleanup(
+        once(write_curl_config(ConfigPath, Seconds, Method, Endpoint, RequestHeaders,
+                               BodyPath, DataPath)),
+        once(curl_answer(ConfigPath, StatusPath, Seconds, BodyPath, Response)),
+        once(discard_fetch_files([ConfigPath, BodyPath, StatusPath, DataPath]))
+    ).
+
+curl_answer(ConfigPath, StatusPath, Seconds, BodyPath, Response) :-
     % -q first, so a .curlrc in the account's home cannot add an option
     % to a request this predicate is supposed to describe completely.
     append(["curl -q --config '", ConfigPath, "' > '", StatusPath, "'"], Command),
     shell_or_throw(Command, 'fetching a page', Status),
-    once(fetched_or_throw(Status, Seconds, BodyPath, StatusPath, Response)),
-    once(discard_fetch_files([ConfigPath, BodyPath, StatusPath, DataPath])).
+    once(fetched_or_throw(Status, Seconds, BodyPath, StatusPath, Response)).
 
 % A config directive is one quoted line, so a URL carrying a quote or a
 % backslash could write a directive of its own. No endpoint of this
