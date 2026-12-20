@@ -632,6 +632,16 @@ function test() {
     bash ./tests/watched_scryer_test.sh |
         tee -a ./test.log
     must_have_run "${PIPESTATUS[0]}" 'the watched scryer test'
+    # And a walk must not grow with the pages it walks, or a long run goes
+    # quiet under its own memory and is stopped by the watchdog above.
+    bash ./tests/feed_pages_memory_test.sh |
+        tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the feed pages memory test'
+    # Where the walk goes after a page it has stored. TEMP_DIR is the
+    # cutoff's: resolve_cutoff_date/3 shells out for the date.
+    TEMP_DIR="${TEMP_DIR:-$(pwd)/var/tmp}" scryer-prolog ./tests/feed_next_page_test.pl -g halt |
+        tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the feed next page test'
     # shellcheck disable=SC2046
     if [ $(grep -c '\[KO\]' ./test.log) -gt 0 ]; then
         printf '%s.%s' 'Some tests failed' $'\n'
