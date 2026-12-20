@@ -237,6 +237,7 @@ function app__bsky__feed__getAuthorFeed() {
     if [ "${rc}" -ne 0 ]; then
         preserve_segv_captures "${author}" "${rc}"
     fi
+    discard_finished_run_captures
 
     return "${rc}"
 }
@@ -266,6 +267,32 @@ function classify_worker_exit() {
 # restarts the worker and the next call would otherwise overwrite the
 # captured terms, so we copy them out into a project-local, persistent
 # location with a manifest. var/tmp/* is gitignored.
+# True while the run that wrote a capture is still going. The pid is in the
+# file name, which is why the Prolog writes it there: two collectors run at
+# once and neither may clear the other's evidence.
+function capture_writer_alive() {
+    local path="${1}" pid
+    pid="${path##*-pid-}"
+    pid="${pid%%.*}"
+    case "${pid}" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+    kill -0 "${pid}" 2>/dev/null
+}
+
+# The per-run captures exist so that a run which dies has its last response on
+# disk; once the run has ended they are either already beside a manifest or of
+# no further use. Without this they accumulate for every run forever: they are
+# written on every call, not only on a crash.
+function discard_finished_run_captures() {
+    local f
+    for f in var/tmp/segv-investigation/last-feed-*-pid-*; do
+        [ -f "${f}" ] || continue
+        capture_writer_alive "${f}" && continue
+        rm -f "${f}" 2>/dev/null || true
+    done
+}
+
 function preserve_segv_captures() {
     local author=$1
     local rc=$2
@@ -288,6 +315,16 @@ function preserve_segv_captures() {
     for f in last-by-indexed-at.pl last-feed-body.txt last-feed-pairs.pl; do
         if [ -f "/tmp/segv-investigation/${f}" ]; then
             cp "/tmp/segv-investigation/${f}" "${dest}/"
+        fi
+    done
+    # The Prolog side writes one pair per run, named for its own pid, under the
+    # project-local directory -- not the machine-wide one above, and not under
+    # the bare names. A capture whose writer is gone belongs to the run that
+    # just died, so it is the one worth keeping beside the manifest.
+    for f in var/tmp/segv-investigation/last-feed-*-pid-*; do
+        [ -f "${f}" ] || continue
+        if ! capture_writer_alive "${f}"; then
+            cp "${f}" "${dest}/" 2>/dev/null || true
         fi
     done
 
@@ -664,6 +701,11 @@ function test() {
     bash ./tests/watched_scryer_test.sh |
         tee -a ./test.log
     must_have_run "${PIPESTATUS[0]}" 'the watched scryer test'
+    # The captures a run leaves behind are rotated once it has ended, and a
+    # crash still keeps its own beside the manifest.
+    bash ./tests/run_captures_rotation_test.sh |
+        tee -a ./test.log
+    must_have_run "${PIPESTATUS[0]}" 'the run captures rotation test'
     # And a walk must not grow with the pages it walks, or a long run goes
     # quiet under its own memory and is stopped by the watchdog above.
     bash ./tests/feed_pages_memory_test.sh |

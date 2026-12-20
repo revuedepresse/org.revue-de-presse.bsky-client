@@ -268,6 +268,9 @@ test-watched-scryer: ### Regression: a worker run that writes nothing for WORKER
 test-bounded-fetch: ### Regression: a page request gives up at its own deadline -- a peer that accepts the connection and then says nothing costs one page, not the whole run at the watchdog's idle limit
 	@mkdir -p var/tmp; TEMP_DIR=$(CURDIR)/var/tmp scryer-prolog ./tests/bounded_fetch_runner.pl
 
+test-run-captures-rotation: ### Regression: the per-run feed captures do not pile up -- they are written on every run and not only on a crash, and a crash must still keep its own
+	@bash ./tests/run_captures_rotation_test.sh
+
 test-run-temp-dir: ### Regression: a run the watchdog stops leaves no scratch files behind -- the wrapper owns a directory per run, and sweeps one a killed wrapper left
 	@mkdir -p var/tmp; TEMP_DIR=$(CURDIR)/var/tmp scryer-prolog ./tests/run_temp_dir_test.pl
 
