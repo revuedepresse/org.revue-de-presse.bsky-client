@@ -27,6 +27,10 @@ The modes:
     ported to the bounded client needs that kept.
   * `echoes`: reports back the method and the body it read, which is how
     a POST is shown to still carry its body.
+  * `refuses-after-redirect`: `/moved` to `/gone`, which answers `404`.
+    The shape a shortener shows when the article it points at will not
+    serve a program: the redirect succeeded and the destination refused,
+    and only the first of those is a fact about the link.
 */
 
 run :-
@@ -60,10 +64,22 @@ answer("answers", Stream, _Port) :-
 answer("redirects", Stream, Port) :-
     once(read_request(Stream, _Method, Target, _Body)),
     once(redirect_or_arrive(Target, Port, Stream)).
+answer("refuses-after-redirect", Stream, Port) :-
+    once(read_request(Stream, _Method, Target, _Body)),
+    once(redirect_or_refuse(Target, Port, Stream)).
 answer("echoes", Stream, _Port) :-
     once(read_request(Stream, Method, _Target, Body)),
     once(echo_body(Method, Body, Echoed)),
     once(respond(Stream, "200 OK", ["Content-Type: application/json"], Echoed)).
+
+redirect_or_refuse(Target, Port, Stream) :-
+    append("/moved", _, Target),
+    number_chars(Port, PortChars),
+    append(["Location: http://127.0.0.1:", PortChars, "/gone"], Location),
+    respond(Stream, "302 Found", [Location], []).
+redirect_or_refuse(Target, _Port, Stream) :-
+    \+ append("/moved", _, Target),
+    respond(Stream, "404 Not Found", ["Content-Type: text/plain"], "gone").
 
 redirect_or_arrive(Target, Port, Stream) :-
     append("/moved", _, Target),

@@ -37,6 +37,7 @@ scenario_mode("silent").
 scenario_mode("answers").
 scenario_mode("redirects").
 scenario_mode("echoes").
+scenario_mode("refuses-after-redirect").
 
 % Twenty seconds for a scenario whose own deadlines are 2 and 10: long
 % enough that a slow machine is not called a hang, short enough that a
