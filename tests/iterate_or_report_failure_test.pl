@@ -6,6 +6,7 @@
 :- use_module('../src/app/bsky/feed/getAuthorFeed', [
     report_iteration_failure/1
 ]).
+:- use_module('quads', [run_quads/2]).
 
 /*
 Regression test for the silent-failure mode behind:
@@ -28,18 +29,10 @@ app__bsky__feed__getAuthorFeed/2; the worker now log_errors the
 labelled term and fails the request instead of moving on.
 */
 
+?- catch(getAuthorFeed:report_iteration_failure(15), Err, true).
+   Err = maplist_silently_failed_over_feed(15).
+
 run_test :-
-    catch(
-        getAuthorFeed:report_iteration_failure(15),
-        Err,
-        Caught = Err
-    ),
-    (   nonvar(Caught),
-        Caught == maplist_silently_failed_over_feed(15)
-    ->  format("[OK] getAuthorFeed:report_iteration_failure_throws_after_logging~n", [])
-    ;   format("[KO] expected throw maplist_silently_failed_over_feed(15)~n", []),
-        format("     got ~q~n", [Caught]),
-        halt(1)
-    ).
+    run_quads("tests/iterate_or_report_failure_test.pl", iterate_or_report_failure_test).
 
 :- initialization(run_test).

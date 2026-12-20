@@ -6,6 +6,7 @@
 :- use_module('../src/domain/events/app/bsky/feed/event_getAuthorFeed', [
     insert_record_args/9
 ]).
+:- use_module('quads', [run_quads/2]).
 
 /*
 Regression: insert_record_args/9 must not silently fail when the
@@ -113,124 +114,40 @@ make_post_missing_uri(Post) :-
         ])
     ]).
 
-%% --- Case 1: optional fields default cleanly ----------------------
-case_optional_defaults(Result) :-
-    make_post_missing_optional_fields(Post),
-    catch(
-        insert_record_args(
-            Post,
-            DisplayName, Handle, Text, AuthorAvatar, _Payload, URI, CreatedAt,
-            likes(LikeCount)-reposts(RepostCount)
-        ),
-        Err,
-        Caught = thrown(Err)
-    ),
-    (   var(Caught),
-        DisplayName == [],
-        AuthorAvatar == [],
-        LikeCount == 0,
-        RepostCount == 0,
-        Handle == "probe.bsky.social",
-        URI == "at://probe-optional",
-        Text == "hello",
-        CreatedAt == "2026-05-25T00:00:00Z"
-    ->  Result = ok,
-        format("[ok] case1: optional fields defaulted (display=[], avatar=[], likes=0, reposts=0)~n", [])
-    ;   nonvar(Caught)
-    ->  Result = ko(case1_threw(Caught)),
-        format("[KO] case1: insert_record_args/9 threw ~q (should have defaulted)~n", [Caught])
-    ;   Result = ko(case1_wrong_bindings(
-                        display(DisplayName), avatar(AuthorAvatar),
-                        likes(LikeCount), reposts(RepostCount))),
-        format("[KO] case1: defaults wrong: display=~q avatar=~q likes=~q reposts=~q~n",
-               [DisplayName, AuthorAvatar, LikeCount, RepostCount])
-    ).
+% Optional fields default rather than throwing, and the rest of the post
+% still comes through.
+?- make_post_missing_optional_fields(Post),
+   insert_record_args(Post, DisplayName, Handle, Text, AuthorAvatar, _Payload, URI,
+                      CreatedAt, likes(LikeCount)-reposts(RepostCount)).
+   DisplayName = "", AuthorAvatar = "", LikeCount = 0, RepostCount = 0,
+   Handle = "probe.bsky.social", URI = "at://probe-optional", Text = "hello",
+   CreatedAt = "2026-05-25T00:00:00Z".
 
-%% --- Case 2: missing record.text -> labelled throw ----------------
-case_missing_text_throws(Result) :-
-    make_post_missing_record_text(Post),
-    catch(
-        insert_record_args(
-            Post,
-            _DisplayName, _Handle, _Text, _Avatar, _Payload, _URI, _CreatedAt,
-            likes(_LikeCount)-reposts(_RepostCount)
-        ),
-        Err,
-        Caught = thrown(Err)
-    ),
-    (   Caught == thrown(malformed_post(missing_field(text)))
-    ->  Result = ok,
-        format("[ok] case2: missing record.text routed as malformed_post(missing_field(text))~n", [])
-    ;   var(Caught)
-    ->  Result = ko(case2_no_throw),
-        format("[KO] case2: insert_record_args/9 silently succeeded on missing text -- bug still present~n", [])
-    ;   Result = ko(case2_wrong_throw(Caught)),
-        format("[KO] case2: wrong throw: ~q~n", [Caught])
-    ).
+% A missing required field is labelled, naming the field, rather than
+% silently succeeding.
+?- make_post_missing_record_text(Post),
+   catch(insert_record_args(Post, _DisplayName, _Handle, _Text, _Avatar, _Payload, _URI,
+                            _CreatedAt, likes(_LikeCount)-reposts(_RepostCount)),
+         Err,
+         true).
+   Err = malformed_post(missing_field(text)).
 
-%% --- Case 3: missing post.uri -> labelled throw -------------------
-case_missing_uri_throws(Result) :-
-    make_post_missing_uri(Post),
-    catch(
-        insert_record_args(
-            Post,
-            _DisplayName, _Handle, _Text, _Avatar, _Payload, _URI, _CreatedAt,
-            likes(_LikeCount)-reposts(_RepostCount)
-        ),
-        Err,
-        Caught = thrown(Err)
-    ),
-    (   Caught == thrown(malformed_post(missing_field(uri)))
-    ->  Result = ok,
-        format("[ok] case3: missing post.uri routed as malformed_post(missing_field(uri))~n", [])
-    ;   var(Caught)
-    ->  Result = ko(case3_no_throw),
-        format("[KO] case3: insert_record_args/9 silently succeeded on missing uri~n", [])
-    ;   Result = ko(case3_wrong_throw(Caught)),
-        format("[KO] case3: wrong throw: ~q~n", [Caught])
-    ).
+?- make_post_missing_uri(Post),
+   catch(insert_record_args(Post, _DisplayName, _Handle, _Text, _Avatar, _Payload, _URI,
+                            _CreatedAt, likes(_LikeCount)-reposts(_RepostCount)),
+         Err,
+         true).
+   Err = malformed_post(missing_field(uri)).
 
-%% --- Case 4: happy path still works -------------------------------
-case_complete_post_works(Result) :-
-    make_complete_post(Post),
-    catch(
-        insert_record_args(
-            Post,
-            DisplayName, Handle, Text, AuthorAvatar, _Payload, URI, CreatedAt,
-            likes(LikeCount)-reposts(RepostCount)
-        ),
-        Err,
-        Caught = thrown(Err)
-    ),
-    (   var(Caught),
-        DisplayName == "Probe",
-        Handle == "probe.bsky.social",
-        AuthorAvatar == "https://probe.example/x.png",
-        LikeCount == 5,
-        RepostCount == 2,
-        URI == "at://probe-complete",
-        Text == "hello",
-        CreatedAt == "2026-05-25T00:00:00Z"
-    ->  Result = ok,
-        format("[ok] case4: complete post still extracts every field~n", [])
-    ;   nonvar(Caught)
-    ->  Result = ko(case4_threw(Caught)),
-        format("[KO] case4: complete post threw ~q~n", [Caught])
-    ;   Result = ko(case4_wrong_bindings),
-        format("[KO] case4: bindings wrong: display=~q handle=~q likes=~q reposts=~q~n",
-               [DisplayName, Handle, LikeCount, RepostCount])
-    ).
+% A complete post still gives up every field.
+?- make_complete_post(Post),
+   insert_record_args(Post, DisplayName, Handle, Text, AuthorAvatar, _Payload, URI,
+                      CreatedAt, likes(LikeCount)-reposts(RepostCount)).
+   DisplayName = "Probe", Handle = "probe.bsky.social",
+   AuthorAvatar = "https://probe.example/x.png", LikeCount = 5, RepostCount = 2,
+   URI = "at://probe-complete", Text = "hello", CreatedAt = "2026-05-25T00:00:00Z".
 
 run_test :-
-    case_optional_defaults(R1),
-    case_missing_text_throws(R2),
-    case_missing_uri_throws(R3),
-    case_complete_post_works(R4),
-    (   R1 == ok, R2 == ok, R3 == ok, R4 == ok
-    ->  format("[OK] all 4 malformed-post-skip cases passed~n", []),
-        halt(0)
-    ;   format("[KO] one or more cases failed: r1=~q r2=~q r3=~q r4=~q~n", [R1, R2, R3, R4]),
-        halt(1)
-    ).
+    run_quads("tests/malformed_post_skip_test.pl", malformed_post_skip_test).
 
 :- initialization(run_test).

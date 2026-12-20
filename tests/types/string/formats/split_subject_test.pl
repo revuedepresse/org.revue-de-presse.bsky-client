@@ -1,164 +1,66 @@
+% Where a subject comes apart, and into what. The quads below are the
+% test: tests/quads.pl reads them back out of this file.
+
 :- module(split_subject_test, [main/0]).
 
-:- use_module('../../../../src/assert', [
-    assert/4,
-    run_test_suite/2
-]).
 :- use_module('../../../../src/types/string/formats/split_subject').
+:- use_module('../../../quads', [run_quads/2]).
 
-test(Spec) :-
-    Spec = 'split_subject:requires_ground_subject',
-    assert(
-        Spec,
-        catch(split_subject:split_subject(_Handle, '.', ["jay","bsky"]), instantiation_error(ActualError), true),
-        'Subject must be ground.',
-        ActualError
-    ).
+% The subject has to be ground: there is nothing to split otherwise.
+?- catch(split_subject:split_subject(_Handle, '.', ["jay","bsky"]), instantiation_error(Message), true).
+   Message = 'Subject must be ground.'.
 
-test(Spec) :-
-    Spec = 'split_subject:.',
-    assert(
-        Spec,
-        split_subject:split_subject(".", '.', ActualLabels),
-        ["",""],
-        ActualLabels
-     ).
+% A separator on its own leaves an empty label either side of it.
+?- split_subject:split_subject(".", '.', Labels).
+   Labels = ["",""].
 
-test(Spec) :-
-    Spec = 'split_subject:jay',
-    assert(
-        Spec,
-        split_subject:split_subject("jay", '.', ActualLabels),
-        ["jay"],
-        ActualLabels
-     ).
+% No separator, one label.
+?- split_subject:split_subject("jay", '.', Labels).
+   Labels = ["jay"].
 
-test(Spec) :-
-    Spec = 'split_subject:jay.bsky',
-    assert(
-        Spec,
-        split_subject:split_subject("jay.bsky", '.', ActualLabels),
-        ["jay","bsky"],
-        ActualLabels
-    ).
+?- split_subject:split_subject("jay.bsky", '.', Labels).
+   Labels = ["jay","bsky"].
 
-test(Spec) :-
-    Spec = 'split_subject:jay.bsky.social',
-    assert(
-        Spec,
-        split_subject:split_subject("jay.bsky.social", '.', ActualLabels),
-        ["jay","bsky","social"],
-        ActualLabels
-    ).
+?- split_subject:split_subject("jay.bsky.social", '.', Labels).
+   Labels = ["jay","bsky","social"].
 
-test(Spec) :-
-    Spec = 'split_subject:8.cn',
-    assert(
-        Spec,
-        split_subject:split_subject("8.cn", '.', ActualLabels),
-        ["8","cn"],
-        ActualLabels
-    ).
+% A label may be a digit, may carry hyphens inside it, and keeps the
+% case it was written in.
+?- split_subject:split_subject("8.cn", '.', Labels).
+   Labels = ["8","cn"].
 
-test(Spec) :-
-    Spec = 'split_subject:name.t--t',
-    assert(
-        Spec,
-        split_subject:split_subject("name.t--t", '.', ActualLabels),
-        ["name","t--t"],
-        ActualLabels
-    ).
+?- split_subject:split_subject("name.t--t", '.', Labels).
+   Labels = ["name","t--t"].
 
-test(Spec) :-
-    Spec = 'split_subject:XX.LCS.MIT.EDU',
-    assert(
-        Spec,
-        split_subject:split_subject("XX.LCS.MIT.EDU", '.', ActualLabels),
-        ["XX","LCS","MIT","EDU"],
-        ActualLabels
-    ).
+?- split_subject:split_subject("XX.LCS.MIT.EDU", '.', Labels).
+   Labels = ["XX","LCS","MIT","EDU"].
 
-test(Spec) :-
-    Spec = 'split_subject:a.co',
-    assert(
-        Spec,
-        split_subject:split_subject("a.co", '.', ActualLabels),
-        ["a","co"],
-        ActualLabels
-    ).
+?- split_subject:split_subject("a.co", '.', Labels).
+   Labels = ["a","co"].
 
-test(Spec) :-
-    Spec = 'split_subject:xn--notarealidn.com',
-    assert(
-        Spec,
-        split_subject:split_subject("xn--notarealidn.com", '.', ActualLabels),
-        ["xn--notarealidn","com"],
-        ActualLabels
-    ).
+% Punycode labels are labels like any other: the `xn--` prefix is not
+% treated apart.
+?- split_subject:split_subject("xn--notarealidn.com", '.', Labels).
+   Labels = ["xn--notarealidn","com"].
 
-test(Spec) :-
-    Spec = 'split_subject:xn--fiqa61au8b7zsevnm8ak20mc4a87e.xn--fiqs8s',
-    assert(
-        Spec,
-        split_subject:split_subject("xn--fiqa61au8b7zsevnm8ak20mc4a87e.xn--fiqs8s", '.', ActualLabels),
-        ["xn--fiqa61au8b7zsevnm8ak20mc4a87e", "xn--fiqs8s"],
-        ActualLabels
-    ).
+?- split_subject:split_subject("xn--fiqa61au8b7zsevnm8ak20mc4a87e.xn--fiqs8s", '.', Labels).
+   Labels = ["xn--fiqa61au8b7zsevnm8ak20mc4a87e","xn--fiqs8s"].
 
-test(Spec) :-
-    Spec = 'split_subject:xn--ls8h.test',
-    assert(
-        Spec,
-        split_subject:split_subject("xn--ls8h.test", '.', ActualLabels),
-        ["xn--ls8h", "test"],
-        ActualLabels
-    ).
+?- split_subject:split_subject("xn--ls8h.test", '.', Labels).
+   Labels = ["xn--ls8h","test"].
 
-test(Spec) :-
-    Spec = 'split_subject:example.t',
-    assert(
-        Spec,
-        split_subject:split_subject("example.t", '.', ActualLabels),
-        ["example","t"],
-        ActualLabels
-    ).
+?- split_subject:split_subject("example.t", '.', Labels).
+   Labels = ["example","t"].
 
-test(Spec) :-
-    Spec = 'split_subject:did:a:id',
-    assert(
-        Spec,
-        (split_subject:split_subject("did:a:id", ':', ActualLabels)),
-        ["did","a","id"],
-        ActualLabels
-    ).
+% The separator is whichever one it is asked for: a DID splits on the
+% colon, and a trailing one leaves the last label empty.
+?- split_subject:split_subject("did:a:id", ':', Labels).
+   Labels = ["did","a","id"].
 
-test(Spec) :-
-    Spec = 'split_subject:did:a:id:',
-    assert(
-        Spec,
-        (split_subject:split_subject("did:a:id:", ':', ActualLabels)),
-        ["did","a","id",""],
-        ActualLabels
-    ).
+?- split_subject:split_subject("did:a:id:", ':', Labels).
+   Labels = ["did","a","id",""].
 
 main :-
-    Specs = [
-        'split_subject:requires_ground_subject',
-        'split_subject:.',
-        'split_subject:jay',
-        'split_subject:jay.bsky',
-        'split_subject:jay.bsky.social',
-        'split_subject:8.cn',
-        'split_subject:name.t--t',
-        'split_subject:XX.LCS.MIT.EDU',
-        'split_subject:a.co',
-        'split_subject:xn--notarealidn.com',
-        'split_subject:xn--fiqa61au8b7zsevnm8ak20mc4a87e.xn--fiqs8s',
-        'split_subject:xn--ls8h.test',
-        'split_subject:example.t',
-        'split_subject:did:a:id',
-        'split_subject:did:a:id:'
-    ],
-    run_test_suite(split_subject_test, Specs).
+    run_quads("tests/types/string/formats/split_subject_test.pl", split_subject_test).
 
 :- initialization(main).

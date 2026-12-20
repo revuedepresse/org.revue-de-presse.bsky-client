@@ -7,6 +7,7 @@
 :- use_module('../src/domain/events/app/bsky/feed/event_getAuthorFeed', [
     insert_record_args/9
 ]).
+:- use_module('quads', [run_quads/2]).
 
 /*
 What the collector hands the database for a post whose link was cut short.
@@ -17,6 +18,11 @@ repository_publication carries the whole address rather than the prefix.
 
 Without this, every hourly run keeps storing prefixes and the recovery pass
 has to keep running for ever.
+
+The quads below are the test: tests/quads.pl reads them back out of
+this file. The form this replaces reported each check and collected the
+report, because a test that prints [KO] and exits 0 is not a gate; a
+rejected quad halts with a status.
 
 Run: scryer-prolog ./tests/ingest_whole_address_test.pl -g run_test
 */
@@ -92,37 +98,20 @@ contains(Haystack, Needle) :-
     append(NeedleBytes, _, Tail),
     !.
 
-% Reported *and* returned: a test that prints [KO] and exits 0 is not a gate,
-% which is the shape the neighbouring tests here still have.
-report(ok, Label, ok) :-
-    format("[ok] ~s~n", [Label]).
-report(ko(Detail), Label, ko) :-
-    format("[KO] ~s: ~q~n", [Label, Detail]).
+% The stored text carries the whole address, and no longer the prefix
+% the post displayed.
+?- post_with_cut_link(Post), text_of(Post, Text), contains(Text, "watch?v=X0HYRAfeD6o&t=1234s").
+   true.
 
-outcome_of(true, _, ok).
-outcome_of(false, Detail, ko(Detail)).
+?- post_with_cut_link(Post), text_of(Post, Text), contains(Text, "...").
+   false.
+
+% A post with no facets at all keeps its text: most posts have none, and
+% a collector that gave up on them would stop collecting.
+?- post_without_facets(Post), text_of(Post, Text), contains(Text, "rien a signaler").
+   true.
 
 run_test :-
-    post_with_cut_link(CutPost),
-    (   text_of(CutPost, CutText)
-    ->  (   contains(CutText, "watch?v=X0HYRAfeD6o&t=1234s")
-        ->  A = ok ; A = ko(CutText) ),
-        (   contains(CutText, "...")
-        ->  B = ko(CutText) ; B = ok )
-    ;   A = ko('did not decode'), B = ok
-    ),
-    report(A, "the stored text carries the whole address", RA),
-    report(B, "the cut marker is gone", RB),
-    post_without_facets(PlainPost),
-    (   text_of(PlainPost, PlainText)
-    ->  (   contains(PlainText, "rien a signaler")
-        ->  C = ok ; C = ko(PlainText) )
-    ;   C = ko('did not decode')
-    ),
-    report(C, "a post with no facets keeps its text", RC),
-    (   ( RA == ok, RB == ok, RC == ok )
-    ->  format("[OK] ingest_whole_address_test done~n", []),
-        halt
-    ;   format("[FAILED] ingest_whole_address_test~n", []),
-        halt(1)
-    ).
+    run_quads("tests/ingest_whole_address_test.pl", ingest_whole_address_test).
+
+:- initialization(run_test).
