@@ -1,8 +1,11 @@
 :- module(fetch_within, [
     fetch_page/3,
     fetch_page/4,
+    fetch_page_destination/3,
     fetch_with_retry/5,
+    fetch_with_retry_destination/5,
     fetch_within/3,
+    fetch_within_destination/3,
     supported_method/1
 ]).
 
@@ -50,7 +53,16 @@ by every account on the machine.
 % `request_failed(curl_exit(Status))` for any other refusal. Both say
 % which run gave up and why, where an unbounded wait says nothing at
 % all.
-fetch_within(Seconds, request(Method, Endpoint, RequestHeaders), Response) :-
+fetch_within(Seconds, Request, response(StatusCode, BodyChars)) :-
+    fetch_within_destination(Seconds, Request, response(StatusCode, _Landed, BodyChars)).
+
+%% fetch_within_destination(+Seconds, +Request, -Response)
+%
+% `Response` is `response(StatusCode, LandedUrl, BodyChars)`:
+% `LandedUrl` is the address the redirect chain ended at, which a caller
+% following a redirector needs even when the destination then refuses
+% it. Everything else is fetch_within/3.
+fetch_within_destination(Seconds, request(Method, Endpoint, RequestHeaders), Response) :-
     once(endpoint_quotable(Endpoint)),
     temporary_file("fetch-config", ConfigPath),
     temporary_file("fetch-body", BodyPath),
@@ -101,7 +113,7 @@ write_curl_config(ConfigPath, Seconds, Method, Endpoint, RequestHeaders,
     % unless asked to, which is why this is `location` and not
     % `location-trusted`.
     append([UrlLine, MaxTimeLine, OutputLine, MethodText,
-            "silent\nshow-error\nlocation\nwrite-out = \"%{http_code}\"\n",
+            "silent\nshow-error\nlocation\nwrite-out = \"%{http_code}\\n%{url_effective}\"\n",
             HeadersText], ConfigText),
     open(ConfigPath, write, ConfigStream, [type(text)]),
     format(ConfigStream, "~s", [ConfigText]),
@@ -124,8 +136,10 @@ header_line(Header, Line) :-
     atom_chars(ValueAtom, Value),
     append(["header = \"", Name, ": ", Value, "\"\n"], Line).
 
-fetched_or_throw(0, _Seconds, BodyPath, StatusPath, response(StatusCode, BodyChars)) :-
-    once(read_file(StatusPath, StatusChars)),
+fetched_or_throw(0, _Seconds, BodyPath, StatusPath,
+                 response(StatusCode, LandedUrl, BodyChars)) :-
+    once(read_file(StatusPath, Written)),
+    once(status_and_landing(Written, StatusChars, LandedUrl)),
     number_chars(StatusCode, StatusChars),
     once(read_file(BodyPath, BodyChars)).
 % 28 is curl's "operation timed out", the deadline this predicate exists
@@ -136,6 +150,13 @@ fetched_or_throw(Status, _Seconds, _BodyPath, _StatusPath, _Response) :-
     Status =\= 0,
     Status =\= 28,
     throw(request_failed(curl_exit(Status))).
+
+% curl writes the status on the first line and the address the chain
+% ended at on the second.
+status_and_landing(Written, StatusChars, LandedUrl) :-
+    append(StatusChars, ['\n'|LandedUrl], Written).
+status_and_landing(Written, Written, []) :-
+    \+ append(_, ['\n'|_], Written).
 
 read_file(Path, Chars) :-
     open(Path, read, Stream, [type(text)]),
@@ -168,6 +189,13 @@ fetch_page(Method, Endpoint, RequestHeaders, Response) :-
     request_deadline(Seconds),
     once(fetch_with_retry(Seconds, Method, Endpoint, RequestHeaders, Response)).
 
+%% fetch_page_destination(+Endpoint, +RequestHeaders, -Response)
+%
+% fetch_page/3, carrying the address the redirect chain ended at.
+fetch_page_destination(Endpoint, RequestHeaders, Response) :-
+    request_deadline(Seconds),
+    once(fetch_with_retry_destination(Seconds, get, Endpoint, RequestHeaders, Response)).
+
 % Twice the deadline, plus the line the retry logs, has to stay inside
 % WORKER_IDLE_TIMEOUT: the point is that a request gives up before the
 % watchdog gives up on the whole run.
@@ -178,12 +206,22 @@ request_deadline(60).
 % A peer that went quiet once usually answers the next connection. A
 % second silence is the caller's to answer: the feed walk stops on it,
 % the single-request endpoints report it.
-fetch_with_retry(Seconds, Method, Endpoint, RequestHeaders, Response) :-
+fetch_with_retry(Seconds, Method, Endpoint, RequestHeaders,
+                 response(StatusCode, BodyChars)) :-
+    fetch_with_retry_destination(Seconds, Method, Endpoint, RequestHeaders,
+                                 response(StatusCode, _Landed, BodyChars)).
+
+%% fetch_with_retry_destination(+Seconds, +Method, +Endpoint, +RequestHeaders, -Response)
+%
+% fetch_with_retry/5, carrying the address the chain ended at.
+fetch_with_retry_destination(Seconds, Method, Endpoint, RequestHeaders, Response) :-
     catch(
-        fetch_within(Seconds, request(Method, Endpoint, RequestHeaders), Response),
+        fetch_within_destination(Seconds, request(Method, Endpoint, RequestHeaders),
+                                 Response),
         request_timed_out(Seconds),
         ( log_error([request_timed_out(after(Seconds), retrying)]),
-          fetch_within(Seconds, request(Method, Endpoint, RequestHeaders), Response) )
+          fetch_within_destination(Seconds, request(Method, Endpoint, RequestHeaders),
+                                   Response) )
     ).
 
 %% supported_method(+Verb)

@@ -4,7 +4,7 @@
 ]).
 
 :- use_module('../http/fetch_within', [
-    fetch_page/3
+    fetch_page_destination/3
 ]).
 :- use_module(library(lists)).
 
@@ -254,8 +254,31 @@ attempt(Url, Outcome) :-
 % outcome_of/4's, where it can be read without a service to ask.
 fetch(Url, Outcome) :-
     user_agent(UserAgent),
-    fetch_page(Url, [UserAgent], response(Code, Body)),
+    fetch_page_destination(Url, [UserAgent], response(Code, Landed, Body)),
+    once(landing_or_outcome(Code, Url, Landed, Body, Outcome)).
+
+%% landing_or_outcome(+Code, +Url, +Landed, +Body, -Outcome)
+%
+% A chain that ended on another host has already answered the only
+% question asked of a redirector: where the link leads. What the
+% destination then says about itself -- a 404 to a reader it does not
+% serve, a 403 to a program -- is a fact about the destination, not a
+% verdict on the link, and reading it as one marks a live link dead and
+% hides it from every later pass.
+landing_or_outcome(_Code, Url, Landed, _Body, resolved(Expanded)) :-
+    once(left_its_host(Url, Landed)),
+    once(permalink(Landed, Expanded)).
+landing_or_outcome(Code, Url, Landed, Body, Outcome) :-
+    \+ left_its_host(Url, Landed),
     outcome_of(Code, Url, Body, Outcome).
+
+% Same host, and the chain said nothing: a redirector's own error page
+% is not where the link leads.
+left_its_host(Url, Landed) :-
+    Landed \== [],
+    url_host_path(Url, Host, _AskedPath),
+    url_host_path(Landed, Landing, _LandedPath),
+    Landing \== Host.
 
 %% user_agent(-Header)
 %

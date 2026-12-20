@@ -4,7 +4,8 @@
 
 :- use_module('../src/infrastructure/http/fetch_within', [
     fetch_within/3,
-    fetch_with_retry/5
+    fetch_with_retry/5,
+    fetch_with_retry_destination/5
 ]).
 :- use_module('verdict', [
     check/2,
@@ -63,6 +64,22 @@ scenario("redirects", _Endpoint) :-
         ( fetch_with_retry(10, get, Moved, [], response(StatusCode, BodyChars)),
           check_eq(StatusCode, 200, redirect_followed_to_its_target),
           check_eq(BodyChars, "{\"feed\":[]}", body_read_after_redirect) ),
+        Error,
+        check(false, refused_a_redirect(Error))
+    ).
+% A redirector whose destination refuses the reader: the address the
+% chain ended at is what the link leads to, and it has to survive the
+% refusal. Recorded as a verdict on the link instead, a 404 from the
+% destination marks a live link dead and hides it from every later pass.
+scenario("refuses-after-redirect", _Endpoint) :-
+    getenv("STUB_PORT", Port),
+    append(["http://127.0.0.1:", Port, "/moved"], Moved),
+    append(["http://127.0.0.1:", Port, "/gone"], Gone),
+    catch(
+        ( fetch_with_retry_destination(10, get, Moved, [],
+                                       response(StatusCode, Landed, _Body)),
+          check_eq(StatusCode, 404, destination_refused_the_reader),
+          check_eq(Landed, Gone, landing_survived_the_refusal) ),
         Error,
         check(false, refused_a_redirect(Error))
     ).
