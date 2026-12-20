@@ -3,7 +3,9 @@
 ]).
 
 :- use_module(library(dcgs)).
-:- use_module(library(http/http_open)).
+:- use_module('../../../infrastructure/http/fetch_within', [
+    fetch_page/4
+]).
 :- use_module(library(lists)).
 :- use_module(library(serialization/json)).
 
@@ -41,28 +43,17 @@ com__atproto__server__createSession(AccessJwt, RefreshJwt) :-
     ),
 
     append(["{\"identifier\": \"", BlueskyHandle, "\",\"password\": \"", BlueskyPassword, "\"}"], DataChars),
-    atom_chars(Data, DataChars),
 
     header_content_type_application_json(ApplicationJsonContentTypeHeader),
     ListHeaders = [ApplicationJsonContentTypeHeader],
 
-    Options = [
-        method(post),
-        status_code(StatusCode),
-        request_headers(ListHeaders),
-        data(Data),
-        headers(ResponseHeaders)
-    ],
-
     com__atproto__server__createSession_endpoint(Endpoint),
-    log_debug(['http_open options: ', Options]),
 
-    once(http_open(Endpoint, Stream, Options)),
-    log_debug(['Response headers: ', ResponseHeaders]),
+    once(fetch_page(post(DataChars), Endpoint, ListHeaders,
+                    response(StatusCode, BodyChars))),
 
     handle_create_session_status(StatusCode),
 
-    read_stream(Stream, BodyChars),
     phrase(json_chars(pairs(Pairs)), BodyChars),
 
     by_key("accessJwt", Pairs, AccessJwt),

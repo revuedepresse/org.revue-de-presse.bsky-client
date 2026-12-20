@@ -3,7 +3,9 @@
     resolve_remote/2
 ]).
 
-:- use_module(library(http/http_open)).
+:- use_module('../http/fetch_within', [
+    fetch_page/3
+]).
 :- use_module(library(lists)).
 
 :- use_module('../repository/repository_publication_link', [
@@ -181,9 +183,10 @@ ledger_answer([], pending).
 % the ledger, link_unresolved below -- so a request that never returns
 % writes nothing, and the run simply falls quiet. watched_scryer then kills
 % it at WORKER_IDLE_TIMEOUT with 124 and the log holds no clue which
-% address it was waiting on, because `http_open/3` offers no timeout to
-% bound the wait with: its options are method, data, size, headers,
-% request_headers and status_code, and nothing else.
+% address it was waiting on. The wait itself is now bounded by
+% fetch_within:fetch_page/3, which gives up and says so; saying which
+% address is about to be asked for is what names the address a slow one
+% was spent on.
 %
 % A run went quiet for the full idle limit mid-feed while its two
 % sibling jobs kept logging into the same file. The silence could not be
@@ -251,11 +254,7 @@ attempt(Url, Outcome) :-
 % outcome_of/4's, where it can be read without a service to ask.
 fetch(Url, Outcome) :-
     user_agent(UserAgent),
-    http_open(Url, Stream, [
-        status_code(Code),
-        request_headers([UserAgent])
-    ]),
-    read_stream(Stream, Body),
+    fetch_page(Url, [UserAgent], response(Code, Body)),
     outcome_of(Code, Url, Body, Outcome).
 
 %% user_agent(-Header)

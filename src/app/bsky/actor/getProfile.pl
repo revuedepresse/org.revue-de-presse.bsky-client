@@ -5,7 +5,10 @@
 :- use_module(library(assoc)).
 :- use_module(library(charsio)).
 :- use_module(library(dcgs)).
-:- use_module(library(http/http_open)).
+:- use_module('../../../infrastructure/http/fetch_within', [
+    fetch_page/3,
+    supported_method/1
+]).
 :- use_module(library(iso_ext)).
 :- use_module(library(lists)).
 :- use_module(library(pairs)).
@@ -81,20 +84,14 @@ send_request(ParamValue, ResponsePairs, StatusCode) :-
 
     app__bsky__actor__getProfile_headers(ListHeaders),
 
-    Options = [
-        method(VerbAtom),
-        status_code(StatusCode),
-        request_headers(ListHeaders),
-        headers(ResponseHeaders)
-    ],
+    once(supported_method(VerbAtom)),
 
     app__bsky__actor__getProfile_endpoint(OperationId, ParamName, ParamValue, Endpoint),
 
     submit_request_once(
-        request(Endpoint, Options),
-        response(ResponseHeaders, Stream)
+        request(Endpoint, ListHeaders),
+        response(StatusCode, BodyChars)
     ),
-    read_stream(Stream, BodyChars),
     writeln(status_code(StatusCode), true),
     writeln(body:BodyChars),
 
@@ -111,18 +108,9 @@ send_request(ParamValue, ResponsePairs, StatusCode) :-
     ).
 
     %% submit_request_once(+request, -Response).
-    submit_request_once(request(Endpoint, Options), response(ResponseHeaders, Stream)) :-
+    submit_request_once(request(Endpoint, Headers), Response) :-
         writeln(endpoint: Endpoint, true),
-        once(open_or_throw(Endpoint, Stream, Options, ResponseHeaders)).
-
-    % One request, whatever the outcome. The second clause throws outright
-    % instead of asking http_open/3 again whether the first one failed; once/1
-    % at the call site is what keeps it unreachable once a request succeeded.
-    open_or_throw(Endpoint, Stream, Options, ResponseHeaders) :-
-        http_open(Endpoint, Stream, Options),
-        writeln(response_headers: ResponseHeaders).
-    open_or_throw(Endpoint, _Stream, Options, _ResponseHeaders) :-
-        throw(failed_http_request(Endpoint, Options)).
+        once(fetch_page(Endpoint, Headers, Response)).
 
 %% app__bsky__actor__getProfile(+ParamValue, -Props).
 %

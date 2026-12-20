@@ -5,7 +5,10 @@
 :- use_module(library(assoc)).
 :- use_module(library(charsio)).
 :- use_module(library(dcgs)).
-:- use_module(library(http/http_open)).
+:- use_module('../../../infrastructure/http/fetch_within', [
+    fetch_page/3,
+    supported_method/1
+]).
 :- use_module(library(lists)).
 :- use_module(library(pairs)).
 :- use_module(library(reif)).
@@ -68,17 +71,11 @@ send_request(Actor, ResponsePairs, StatusCode) :-
 
     app__bsky__graph__getLists_headers(ListHeaders),
 
-    Options = [
-        method(VerbAtom),
-        status_code(StatusCode),
-        request_headers(ListHeaders),
-        headers(_ResponseHeaders)
-    ],
+    once(supported_method(VerbAtom)),
 
     app__bsky__graph__getLists_endpoint(OperationId, ParamName, Actor, Endpoint),
-    once(http_open(Endpoint, Stream, Options)),
+    once(fetch_page(Endpoint, ListHeaders, response(StatusCode, BodyChars))),
 
-    read_stream(Stream, BodyChars),
     log_debug(['body ', BodyChars]),
     phrase(json_chars(pairs(ResponsePairs)), BodyChars),
 
