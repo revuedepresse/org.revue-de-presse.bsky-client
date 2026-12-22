@@ -98,7 +98,11 @@ settings([
 
     % Sixty links at five seconds apart is five minutes of asking, which
     % is what a day of new links needs and no more.
-    setting(link_expansion_batch, "LINK_EXPANSION_BATCH", counted(60))
+    setting(link_expansion_batch, "LINK_EXPANSION_BATCH", counted(60)),
+
+    % Off: a run keeps the page it fetched, not the parsed form of it.
+    % Anything but zero writes both, which is what an investigation wants.
+    setting(feed_pairs_capture, "CAPTURE_FEED_PAIRS", counted(0))
 ]).
 
 %% setting(+Setting, +Env, -Resolved)

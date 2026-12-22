@@ -10,6 +10,7 @@
     database_username/1,
     environment/1,
     log_level/1,
+    feed_pairs_capture/1,
     link_expander_pace/1,
     link_expander_user_agent/1,
     link_expansion/1,
@@ -259,6 +260,13 @@ link_expander_user_agent(UserAgent) :-
 % as a number.
 link_expander_pace(Seconds) :-
     resolved(link_expander_pace, Seconds).
+
+%% feed_pairs_capture(-Enabled)
+%
+% Zero unless a deployment asks for the parsed form of a feed page to be
+% written beside the page itself.
+feed_pairs_capture(Enabled) :-
+    resolved(feed_pairs_capture, Enabled).
 
 %% link_expansion_batch(-Links)
 %
