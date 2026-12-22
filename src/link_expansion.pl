@@ -52,10 +52,7 @@ why.
 
 Every predicate is a relation between data and data — no session, no
 connection, no request — which is what lets a theorem be written against
-it. Definite clauses only, and below the marker near the end of this file
-the clauses are also within the fragment LPTP reads, so the proofs in
-proofs/kernel/planner.pr are about this text rather than about a
-restatement of it. Clauses that dispatch on a tag are mutually exclusive by
+it. Definite clauses only. Clauses that dispatch on a tag are mutually exclusive by
 principal functor or by an explicit disequality, so none of them needs a
 cut.
 */
@@ -145,7 +142,7 @@ substitution(expanded(Expanded), Url, substitute(Url, Expanded)).
 % The guard is plain arithmetic, NOT the clpz comparison this once used:
 % `B #=< 0` as a clause body goal is miscompiled in this Scryer build and
 % succeeds for B = 9, which here would mean a run that asks about nothing or
-% about everything. `B =< 0` is not affected, and is also what LPTP reads.
+% about everything. `B =< 0` is not affected.
 spend(Budget, Url, note(Url), 0) :-
     Budget =< 0.
 spend(Budget, Url, ask(Url), Left) :-
