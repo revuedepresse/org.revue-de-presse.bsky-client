@@ -1,6 +1,7 @@
 :- module(link_shortener_test, [run_test/0]).
 
 :- use_module(library(format)).
+:- use_module(library(iso_ext), [call_with_inference_limit/3]).
 :- use_module(library(lists)).
 
 :- use_module('../src/link_shortener', [
@@ -113,6 +114,25 @@ run_test :-
     ),
     expect("an unresolved link stays as it is", Partial,
            "a https://vert.eco/articles/le-sujet b https://l.marsactu.fr/ly8"),
+
+    % A pair whose short form is empty matches before every character and
+    % consumes none of them, so the rewrite never moved on: it looped,
+    % emitting the expansion forever. The limit turns that hang into a
+    % failure the suite can report; `!` says the rewrite finished with no
+    % choice point left.
+    call_with_inference_limit(
+        rewrite_urls("ab", [""-"X"], EmptyAlone), 100000, EmptyAloneR),
+    expect("an empty short form is ignored rather than looped on",
+           EmptyAloneR-EmptyAlone, !-"ab"),
+
+    call_with_inference_limit(
+        rewrite_urls(
+            "a https://l.vert.eco/2V b",
+            [""-"X", "https://l.vert.eco/2V"-"https://vert.eco/articles/le-sujet"],
+            EmptyAmong),
+        100000, EmptyAmongR),
+    expect("an empty short form does not stop the other pairs", EmptyAmongR-EmptyAmong,
+           !-"a https://vert.eco/articles/le-sujet b"),
 
     % What a page claims for itself, whichever order its attributes come in.
     canonical_url(
