@@ -195,7 +195,9 @@ dif_t(X, Y, Truth) :-
 %
 % Replaces every occurrence of each `Short-Expanded` pair. Pairs whose
 % short form does not occur leave the text untouched, so the caller can
-% pass everything it knows.
+% pass everything it knows. A pair whose short form is empty is ignored:
+% it would match before every character without consuming any, and the
+% rewrite would never move on.
 rewrite_urls([], _, []).
 rewrite_urls([C|Cs], Pairs, Out) :-
     first_match([C|Cs], Pairs, Match),
@@ -209,9 +211,11 @@ rewrite_step(none, [C|Cs], Pairs, [C|Tail]) :-
 
 first_match(_, [], none).
 first_match(Chars, [Short-Expanded|Pairs], Match) :-
-    if_(prefix_t(Short, Chars),
-        ( strip_prefix(Short, Chars, Rest), Match = match(Expanded, Rest) ),
-        first_match(Chars, Pairs, Match)).
+    if_(Short = [],
+        first_match(Chars, Pairs, Match),
+        if_(prefix_t(Short, Chars),
+            ( strip_prefix(Short, Chars, Rest), Match = match(Expanded, Rest) ),
+            first_match(Chars, Pairs, Match))).
 
 % -- what makes an address a redirector's ----------------------------------
 
