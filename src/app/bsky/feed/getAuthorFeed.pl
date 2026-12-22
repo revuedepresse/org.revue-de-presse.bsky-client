@@ -38,6 +38,7 @@
     close_pg_connection/1
 ]).
 :- use_module('../../../configuration', [
+    feed_pairs_capture/1,
     credentials_access_jwt/1
 ]).
 :- use_module('../../../http', [
@@ -205,6 +206,17 @@ capture_feed_response(BodyChars, ResponsePairs) :-
     open(BodyPath, write, BodyStream, [type(text)]),
     write(BodyStream, BodyChars),
     close(BodyStream),
+    feed_pairs_capture(Wanted),
+    once(pairs_captured(Wanted, PairsPath, ResponsePairs)).
+
+%% pairs_captured(+Wanted, +PairsPath, +ResponsePairs)
+%
+% The parsed form is written only when a deployment asks for it. It is
+% larger than the page it came from and the page yields it again, so a
+% run that ends well has no use for it.
+pairs_captured(0, _PairsPath, _ResponsePairs).
+pairs_captured(Wanted, PairsPath, ResponsePairs) :-
+    Wanted =\= 0,
     open(PairsPath, write, PairsStream, [type(text)]),
     write_canonical(PairsStream, last_feed_pairs(ResponsePairs)),
     write(PairsStream, '.'),
