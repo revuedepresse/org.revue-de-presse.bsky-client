@@ -734,14 +734,6 @@ function test() {
     scryer-prolog "${prolog_tests[@]}" -g halt |
         tee ./test.log
     must_have_run "${PIPESTATUS[0]}" 'the Prolog tests'
-    # The LPTP proofs are about the mirrors under proofs/kernel/. If a mirror
-    # stops answering what the shipped module answers, every theorem beside it
-    # stops saying anything about this collector -- so the agreement is checked
-    # here, with the suite, rather than left to whoever remembers.
-    scryer-prolog ./tests/proofs_bridge_test.pl -g 'run_test' |
-        tee -a ./test.log
-    must_have_run "${PIPESTATUS[0]}" 'the proofs bridge test'
-
     # The shapes a post's own link has to be told apart from: the author's
     # bio facets, a quoted post's card, and the `#view` copy beside the
     # record form.

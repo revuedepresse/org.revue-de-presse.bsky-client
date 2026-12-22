@@ -8,13 +8,10 @@
 A post's text carries each long address cut short for display; the record's
 facets carry the whole one, with the byte range it occupies.
 
-The file is in two layers. Everything from facet_usable/3 down is written in
-the fragment LPTP reads -- definite clauses, `is/2`, `<`, `=<`, `once/1`, and
-negation of ground goals, and nothing else -- so proofs/kernel/facets.pl is a
-projection of it rather than a transcription of it, and the laws in
-proofs/kernel/facets.pr are about this text. Above that line sit the three
-things LPTP cannot read: facet_list/2's dif/2, findall/3, and
-chars_utf8bytes/2. Uris are converted to bytes before they cross the line, so
+The file is in two layers. Everything from facet_usable/3 down is written
+with definite clauses, `is/2`, `<`, `=<`, `once/1`, and negation of ground
+goals, and nothing else. Above that line sit facet_list/2's dif/2,
+findall/3, and chars_utf8bytes/2. Uris are converted to bytes before they cross the line, so
 nothing below it touches an encoding.
 */
 
@@ -33,7 +30,7 @@ text_with_whole_addresses(Text, Facets, Fixed) :-
 %
 % A record that names no address leaves the text alone, and says so before
 % the text is ever converted: the whole byte round trip is skipped rather
-% than performed and undone. [F4 in proofs/obligations.tsv]
+% than performed and undone.
 text_with_candidates([], Text, Text).
 text_with_candidates([Candidate|Candidates], Text, Fixed) :-
     chars_utf8bytes(Text, Bytes),
@@ -82,7 +79,7 @@ feature_uri(Features, Uri) :-
     member(string("uri")-string(Uri), Feature).
 
 % ─────────────────────────────────────────────────────────────────────────
-% Below this line: the fragment LPTP reads. See proofs/kernel/facets.pl.
+% Below this line: definite clauses, is/2, <, =<, once/1 and ground negation only.
 % ─────────────────────────────────────────────────────────────────────────
 
 %% facet_lead(+Byte)
