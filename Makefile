@@ -274,6 +274,9 @@ test-run-temp-dir: ### Regression: a run the watchdog stops leaves no scratch fi
 test-feed-pages-memory: ### Regression: a feed walk holds one page at a time -- walking 40 pages costs no more memory than walking 8, so a long run is not killed at the idle limit
 	@bash ./tests/feed_pages_memory_test.sh
 
+test-feed-page-parse-cost: ### Regression: reading a feed page costs work in proportion to its size, not exponentially in how deeply it nests -- what killed three runs at the overall timeout on 2026-12-25
+	@scryer-prolog ./tests/feed_page_parse_cost_test.pl -g halt
+
 test-feed-next-page: ### Regression: a stored page says where the walk goes next (exhausted feed, cursor inside the window, cursor past the cutoff) instead of reaching for the next page from inside itself
 	@mkdir -p var/tmp; TEMP_DIR=$(CURDIR)/var/tmp scryer-prolog ./tests/feed_next_page_test.pl -g halt
 
