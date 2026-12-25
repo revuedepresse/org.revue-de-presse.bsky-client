@@ -51,6 +51,13 @@ jobs:
       - if: ${{ steps.restore-dependencies.outputs.cache-hit != 'true' }}
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
+          # scryer declares rust-version = "1.95", and several of its
+          # dependencies need 1.95 too, so an older toolchain fails
+          # resolution before it compiles anything. Whatever the runner
+          # resolves for stable is not enough -- it gave 1.85.1 here --
+          # so the version is named. This is the one the submodule bump
+          # was built and tested against.
+          toolchain: "1.100.0"
           # The action defaults to RUSTFLAGS=-D warnings, which would
           # promote scryer's own pre-existing dead-code warnings into
           # hard errors and break the submodule build (upstream's CI

@@ -1,6 +1,7 @@
 [toolchain]
-# scryer-prolog advertises rust-version = "1.85" in deps/scryer-prolog/Cargo.toml.
-# Tracking its MSRV keeps the submodule build deterministic and avoids
-# tying ourselves to whatever stable happens to ship on the day.
-channel = "1.85"
+# scryer-prolog advertises rust-version = "1.95" in deps/scryer-prolog/Cargo.toml,
+# and several of its dependencies ask for more. Naming one version keeps the
+# submodule build deterministic and avoids tying ourselves to whatever stable
+# happens to ship on the day; 1.100.0 is what CI builds the submodule with.
+channel = "1.100.0"
 profile = "minimal"

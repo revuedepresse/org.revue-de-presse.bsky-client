@@ -1,4 +1,4 @@
-# https://hub.docker.com/_/rust/tags?name=1.85-slim-bookworm
+# https://hub.docker.com/_/rust/tags?name=1.100-slim-bookworm
 #
 # The arch-neutral official image, not arm64v8/rust: its manifest resolves to
 # the builder's platform. Pinned to arm64 this built natively only on an arm64
@@ -14,13 +14,14 @@
 #
 # bookworm is a supported base, not a current one: security support for it
 # was handed to the LTS team on 2026-07-12 and runs to 2028-06-30. trixie is
-# the current stable, and this image cannot use it yet -- the rust image
-# publishes trixie variants only from 1.99 onward, while rust-toolchain.toml
-# tracks scryer-prolog's own rust-version = "1.85" on purpose, to keep the
-# submodule build deterministic. Reaching trixie means either lifting that
-# pin or installing 1.85 onto debian:trixie-slim with rustup, which is a
-# change to make deliberately and not as part of a base bump.
-FROM rust:1.85-slim-bookworm
+# the current stable, and the rust image publishes trixie variants from 1.99
+# onward, so the toolchain no longer stands in the way of reaching it -- but
+# that is a base bump to make deliberately, on its own.
+#
+# The version matches rust-toolchain.toml and the toolchain CI builds the
+# submodule with: scryer-prolog asks for 1.95 and some of its dependencies
+# for more, so an older toolchain fails resolution before compiling anything.
+FROM rust:1.100-slim-bookworm
 
 # The build context is the repository root, so that deps/scryer-prolog -- a
 # submodule, not a vendored copy -- is reachable:
