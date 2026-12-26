@@ -365,7 +365,7 @@ scryer-prolog-build-with-debug-symbols: ### Build scryer-prolog at the recorded 
 	@git submodule update --init --recursive deps/scryer-prolog
 	@cd deps/scryer-prolog && RUSTFLAGS="-C debuginfo=2" cargo build --release
 
-docker-segv-reproducer-build: ### Build the Docker image (org.revue-de-presse.bsky.segv-reproducer:debug) containing scryer-prolog compiled with full DWARF debug symbols + gdb + psql client. Uses the official rust:1.85-slim-bullseye toolchain image, so no local cargo install is required -- works anywhere Docker runs, including the production host.
+docker-segv-reproducer-build: ### Build the Docker image (org.revue-de-presse.bsky.segv-reproducer:debug) containing scryer-prolog compiled with full DWARF debug symbols + gdb + psql client. Uses the official rust:1.100-slim-bookworm toolchain image, so no local cargo install is required -- works anywhere Docker runs, including the production host.
 	@git submodule update --init --recursive deps/scryer-prolog
 	@docker compose -f compose.repro.yaml build segv-reproducer
 
