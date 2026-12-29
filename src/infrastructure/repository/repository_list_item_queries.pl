@@ -13,12 +13,14 @@
     psql_insert_event_sql/4,
     psql_insert_record_sql/7,
     psql_record_by_did_sql/2,
+    psql_refresh_avatar_sql/3,
     psql_record_by_screen_name_sql/2,
     psql_select_event_payload_sql/2,
     psql_select_record_id_sql/2,
     psql_update_record_handle_sql/3,
     query_max_id_sql/1,
     record_by_did_sql/1,
+    refresh_avatar_sql/1,
     record_by_screen_name_sql/1,
     select_event_payload_sql/1,
     select_record_id_sql/1,
@@ -295,6 +297,45 @@ psql_update_record_handle_sql(Id, Handle, SQL) :-
         "url = CASE WHEN url = usr_twitter_username ",
         "THEN '", Handle, "' ELSE url END ",
         "WHERE usr_id = '", Id, "'::bigint;"
+    ], SQL).
+
+%% refresh_avatar_sql(-SQL)
+%
+% Moves an outlet's recorded avatar to the one it serves now, keyed by
+% did. Writes only where the two differ, so a sighting of an outlet
+% whose avatar has not moved matches a row and writes none.
+%
+% IS DISTINCT FROM, not <>: a row that has never held an avatar holds
+% NULL, and `NULL <> 'x'` is NULL rather than true, which would skip
+% exactly the rows with no address at all.
+%
+% Bluesky omits the avatar key rather than sending a null, and an
+% omitted one is read as the blank `avatar_or_none/2` stands in. The
+% blank is refused here so that a sighting which carries no avatar
+% leaves a good address alone instead of erasing it.
+refresh_avatar_sql(SQL) :-
+    table(Table),
+    append([
+        "UPDATE public.", Table, " SET ",
+        "usr_avatar = $1::text ",
+        "WHERE usr_twitter_id = $2::text ",
+        "AND usr_avatar IS DISTINCT FROM $1::text ",
+        "AND BTRIM($1::text) <> ''"
+    ], SQL).
+
+%% psql_refresh_avatar_sql(+Avatar, +Did, -SQL).
+%
+% Concat form of the avatar refresh for the psql backend. Avatar and Did
+% are inlined as single-quoted SQL literals, same convention as the
+% statements above.
+psql_refresh_avatar_sql(Avatar, Did, SQL) :-
+    table(Table),
+    append([
+        "UPDATE public.", Table, " SET ",
+        "usr_avatar = '", Avatar, "' ",
+        "WHERE usr_twitter_id = '", Did, "' ",
+        "AND usr_avatar IS DISTINCT FROM '", Avatar, "' ",
+        "AND BTRIM('", Avatar, "') <> '';"
     ], SQL).
 
 %% psql_insert_event_sql(+NextId, +ScreenName, +Payload, -SQL).

@@ -42,12 +42,14 @@
     psql_record_by_screen_name_sql/2,
     psql_select_event_payload_sql/2,
     psql_select_record_id_sql/2,
+    psql_refresh_avatar_sql/3,
     psql_update_record_handle_sql/3,
     query_max_id_sql/1,
     record_by_did_sql/1,
     record_by_screen_name_sql/1,
     select_event_payload_sql/1,
     select_record_id_sql/1,
+    refresh_avatar_sql/1,
     update_record_handle_sql/1
 ]).
 :- use_module('repository_dcgs', [
@@ -435,7 +437,7 @@ insert_record(
     if_(
         TotalMatchingRecords = 0,
         insert_new_record(pg_session(C1, C), Avatar, Description, Did, Handle, DisplayName, InsertionResult),
-        report_existing_record(pg_session(C1, C), Did, InsertionResult)
+        report_existing_record(pg_session(C1, C), Avatar, Did, InsertionResult)
     ).
 
 insert_new_record(pg_session(C0, C), Avatar, Description, Did, Handle, DisplayName, ok) :-
@@ -490,16 +492,39 @@ insert_new_record(pg_session(C, C), Avatar, Description, Did, Handle, DisplayNam
     ),
     write_term(record_insertion_result(ok), [double_quotes(true)]), nl.
 
-report_existing_record(pg_session(C0, C), Did, ok) :-
+%% report_existing_record(+Session, +Avatar, +Did, -Result)
+%
+% An outlet already recorded: its avatar is brought up to the one it
+% serves now, then its row is logged as before. A handle that changes is
+% reconciled on every sighting by update_handle_if_renamed/4; until this,
+% the avatar was written once, when the outlet was first recorded, and
+% never again.
+report_existing_record(pg_session(C0, C), Avatar, Did, ok) :-
     pg_backend("wire"),
+    refresh_avatar(pg_session(C0, C1), Avatar, Did),
     select_record_id_sql(SelectSQL),
-    value(pg_session(C0, C), SelectSQL, [Did], SelectionResult),
+    value(pg_session(C1, C), SelectSQL, [Did], SelectionResult),
     write_term(selection:SelectionResult, [double_quotes(true)]).
-report_existing_record(pg_session(C, C), Did, ok) :-
+report_existing_record(pg_session(C, C), Avatar, Did, ok) :-
     pg_backend("psql"),
+    refresh_avatar(pg_session(C, C), Avatar, Did),
     psql_select_record_id_sql(Did, SelectSQL),
     query_result(SelectSQL, SelectionResult),
     write_term(selection:SelectionResult, [double_quotes(true)]).
+
+%% refresh_avatar(+Session, +Avatar, +Did). Dispatches on PG_BACKEND.
+%
+% Moves the outlet's recorded avatar to `Avatar`. The statement itself
+% writes nothing where the address has not moved, and nothing at all for
+% the blank that stands in for an avatar Bluesky did not send.
+refresh_avatar(pg_session(C0, C), Avatar, Did) :-
+    pg_backend("wire"),
+    refresh_avatar_sql(SQL),
+    execute(pg_session(C0, C), SQL, [Avatar, Did]).
+refresh_avatar(pg_session(C, C), Avatar, Did) :-
+    pg_backend("psql"),
+    psql_refresh_avatar_sql(Avatar, Did, SQL),
+    query_result(SQL, _Result).
 
 %% count_matching_records(+Session, +Did, -Result). Dispatches on PG_BACKEND.
 count_matching_records(pg_session(C0, C), Did, Result) :-
