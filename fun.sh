@@ -722,6 +722,7 @@ function test() {
         ./tests/clean_text_test.pl
         ./tests/list_item_from_event_test.pl
         ./tests/list_item_optional_fields_test.pl
+        ./tests/refresh_avatar_sql_test.pl
         ./tests/feed_pairs_capture_test.pl
         ./tests/feed_page_parse_cost_test.pl
     )
