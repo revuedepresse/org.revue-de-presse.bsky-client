@@ -25,8 +25,12 @@ pg_query/4 / pg_query_simple/3 take the connection term explicitly.
 Their callers are responsible for threading it.
 */
 
+:- use_module(library(charsio), [get_n_chars/3]).
+:- use_module(library(dcgs)).
+:- use_module(library(dif)).
 :- use_module(library(lists)).
 :- use_module(library(os), [getenv/2]).
+:- use_module(library(time), [sleep/1]).
 
 :- use_module('../../configuration', [
     database_db_name/1,
@@ -47,15 +51,95 @@ Their callers are responsible for threading it.
 % Open a fresh wire connection (SCRAM-SHA-256 handshake if the
 % server demands it). Returns the `postgresql(Stream)` term.
 % Throws on connect failure -- no silent failure.
+%
+% A server that refuses the password may be rotating it: the settings file
+% named by DATABASE_SETTINGS_FILE is then read again until it holds another
+% password, for up to DATABASE_PASSWORD_WAIT_SECONDS (60). Throws
+% pg_connection_refused when it never does, or when no file is named.
 open_pg_connection(Conn) :-
-    database_username(User),
     database_password(Pass),
+    once(password_wait_seconds(Seconds)),
+    once(connect_as_settings_change(Pass, Seconds, Conn)),
+    set_synchronous_commit(Conn).
+
+connect_as_settings_change(Pass, Seconds, Conn) :-
+    connection_attempt(Pass, Attempt),
+    connection_or_retry(Attempt, Pass, Seconds, Conn).
+
+connection_or_retry([Conn], _Pass, _Seconds, Conn).
+connection_or_retry([], Refused, Seconds, Conn) :-
+    changed_password(Refused, Seconds, Pass, SecondsLeft),
+    connect_as_settings_change(Pass, SecondsLeft, Conn).
+
+%% connection_attempt(+Pass, -Attempt)
+%
+% [Conn], or [] when the server refuses: connect/6 fails on a refusal and
+% throws when the server cannot be reached.
+connection_attempt(Pass, Attempt) :-
+    database_username(User),
     database_host(Host),
     database_port(PortChars),
     number_chars(Port, PortChars),
     database_db_name(DB),
-    connect(User, Pass, Host, Port, DB, Conn),
-    set_synchronous_commit(Conn).
+    findall(Conn, once(connect(User, Pass, Host, Port, DB, Conn)), Attempt).
+
+%% changed_password(+Refused, +Seconds, -Pass, -SecondsLeft)
+%
+% The first password in the settings file that is not the refused one.
+changed_password(Refused, Seconds, Pass, SecondsLeft) :-
+    settings_passwords(Passwords),
+    once(password_or_wait(Passwords, Refused, Seconds, Pass, SecondsLeft)).
+
+% A second is spent whichever way this goes on, so that a file and a server
+% that never agree cannot keep a worker here.
+password_or_wait([Pass], Refused, Seconds, Pass, SecondsLeft) :-
+    dif(Pass, Refused),
+    Seconds > 0,
+    SecondsLeft is Seconds - 1.
+password_or_wait(Passwords, Refused, Seconds, Pass, SecondsLeft) :-
+    unchanged(Passwords, Refused),
+    Seconds > 0,
+    sleep(1),
+    Seconds1 is Seconds - 1,
+    changed_password(Refused, Seconds1, Pass, SecondsLeft).
+password_or_wait(_Passwords, _Refused, Seconds, _Pass, _SecondsLeft) :-
+    Seconds =< 0,
+    throw(pg_connection_refused).
+
+unchanged([], _Refused).
+unchanged([Refused], Refused).
+
+password_wait_seconds(0) :-
+    \+ getenv("DATABASE_SETTINGS_FILE", _).
+password_wait_seconds(Seconds) :-
+    getenv("DATABASE_SETTINGS_FILE", _),
+    getenv("DATABASE_PASSWORD_WAIT_SECONDS", Chars),
+    number_chars(Seconds, Chars).
+password_wait_seconds(60) :-
+    getenv("DATABASE_SETTINGS_FILE", _),
+    \+ getenv("DATABASE_PASSWORD_WAIT_SECONDS", _).
+
+%% settings_passwords(-Passwords)
+%
+% [Pass] as the settings file holds it now, or [] when it cannot be read or
+% holds none.
+settings_passwords(Passwords) :-
+    findall(Pass, once(settings_password(Pass)), Passwords).
+
+settings_password(Pass) :-
+    getenv("DATABASE_SETTINGS_FILE", Path),
+    catch(file_chars(Path, Chars), _, false),
+    append(["\n", Chars, "\n"], Lines),
+    phrase((..., "\nDATABASE_PASSWORD=", line(Pass), "\n", ...), Lines),
+    dif(Pass, []).
+
+file_chars(Path, Chars) :-
+    open(Path, read, Stream, [type(text)]),
+    get_n_chars(Stream, _, Chars),
+    close(Stream).
+
+line([]) --> [].
+line([C|Cs]) --> [C], { dif(C, '\n') }, line(Cs).
 
 %% set_synchronous_commit(+Conn)
 %

@@ -15,6 +15,9 @@ function configure() {
         export "${name}"="${value}"
     done
 
+    # Read again by the worker when the server refuses the password above.
+    export DATABASE_SETTINGS_FILE="$(pwd)/.env.local"
+
     # Surface any Rust-side panic backtrace so a SIGSEGV or panic in
     # scryer-prolog (or its FFI deps like postgresql-prolog) can be
     # captured in worker logs and pasted into upstream issues / PRs.

@@ -40,5 +40,8 @@ expect 'configure_shell:defaults_shell_to_bin_sh_when_the_launcher_has_none' \
     /bin/sh "$(child_shell -u SHELL)"
 expect 'configure_shell:keeps_the_shell_the_launcher_exports' \
     /bin/bash "$(child_shell SHELL=/bin/bash)"
+expect 'configure_shell:names_the_settings_file_the_password_came_from' \
+    "$(cd "${work_dir}" && pwd)/.env.local" \
+    "$(cd "${work_dir}" && bash -c '. "$0/fun.sh" && configure && printenv DATABASE_SETTINGS_FILE' "${repository_root}")"
 
 [ "${failures}" -eq 0 ]
