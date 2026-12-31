@@ -30,6 +30,7 @@ Their callers are responsible for threading it.
 :- use_module(library(dif)).
 :- use_module(library(lists)).
 :- use_module(library(os), [getenv/2]).
+:- use_module(library(reif)).
 :- use_module(library(time), [sleep/1]).
 
 :- use_module('../../configuration', [
@@ -58,15 +59,20 @@ Their callers are responsible for threading it.
 % pg_connection_refused when it never does, or when no file is named.
 open_pg_connection(Conn) :-
     database_password(Pass),
-    once(password_wait_seconds(Seconds)),
-    once(connect_as_settings_change(Pass, Seconds, Conn)),
+    password_wait_seconds(Seconds),
+    connect_as_settings_change(Pass, Seconds, Conn),
     set_synchronous_commit(Conn).
 
+%% connect_as_settings_change(+Pass, +Seconds, -Conn)
+%
+% Conn is opened with Pass, or with what the settings file holds within
+% Seconds when the server refuses Pass.
 connect_as_settings_change(Pass, Seconds, Conn) :-
     connection_attempt(Pass, Attempt),
     connection_or_retry(Attempt, Pass, Seconds, Conn).
 
-connection_or_retry([Conn], _Pass, _Seconds, Conn).
+%% connection_or_retry(+Attempt, +Pass, +Seconds, -Conn)
+connection_or_retry([Conn|_], _Pass, _Seconds, Conn).
 connection_or_retry([], Refused, Seconds, Conn) :-
     changed_password(Refused, Seconds, Pass, SecondsLeft),
     connect_as_settings_change(Pass, SecondsLeft, Conn).
@@ -81,63 +87,81 @@ connection_attempt(Pass, Attempt) :-
     database_port(PortChars),
     number_chars(Port, PortChars),
     database_db_name(DB),
-    findall(Conn, once(connect(User, Pass, Host, Port, DB, Conn)), Attempt).
+    findall(Conn, connect(User, Pass, Host, Port, DB, Conn), Attempt).
 
 %% changed_password(+Refused, +Seconds, -Pass, -SecondsLeft)
 %
-% The first password in the settings file that is not the refused one.
+% Pass is the first password seen in the settings file that is not Refused.
+% Throws pg_connection_refused after Seconds. A second is spent whichever way
+% it goes, so a file and a server that never agree cannot keep a worker here.
 changed_password(Refused, Seconds, Pass, SecondsLeft) :-
-    settings_passwords(Passwords),
-    once(password_or_wait(Passwords, Refused, Seconds, Pass, SecondsLeft)).
+    compare(Order, Seconds, 0),
+    password_in_time(Order, Refused, Seconds, Pass, SecondsLeft).
 
-% A second is spent whichever way this goes on, so that a file and a server
-% that never agree cannot keep a worker here.
-password_or_wait([Pass], Refused, Seconds, Pass, SecondsLeft) :-
-    dif(Pass, Refused),
-    Seconds > 0,
-    SecondsLeft is Seconds - 1.
-password_or_wait(Passwords, Refused, Seconds, Pass, SecondsLeft) :-
-    unchanged(Passwords, Refused),
-    Seconds > 0,
-    sleep(1),
+%% password_in_time(+Order, +Refused, +Seconds, -Pass, -SecondsLeft)
+%
+% Order is how Seconds compares with 0.
+password_in_time(>, Refused, Seconds, Pass, SecondsLeft) :-
     Seconds1 is Seconds - 1,
-    changed_password(Refused, Seconds1, Pass, SecondsLeft).
-password_or_wait(_Passwords, _Refused, Seconds, _Pass, _SecondsLeft) :-
-    Seconds =< 0,
+    settings_passwords(Passwords),
+    first_or_default(Passwords, Refused, Current),
+    if_(Current = Refused,
+        ( sleep(1),
+          changed_password(Refused, Seconds1, Pass, SecondsLeft) ),
+        ( Pass = Current,
+          SecondsLeft = Seconds1 )).
+password_in_time(=, _Refused, _Seconds, _Pass, _SecondsLeft) :-
+    throw(pg_connection_refused).
+password_in_time(<, _Refused, _Seconds, _Pass, _SecondsLeft) :-
     throw(pg_connection_refused).
 
-unchanged([], _Refused).
-unchanged([Refused], Refused).
+%% first_or_default(+List, +Default, -Element)
+first_or_default([], Default, Default).
+first_or_default([Element|_], _Default, Element).
 
-password_wait_seconds(0) :-
-    \+ getenv("DATABASE_SETTINGS_FILE", _).
+%% password_wait_seconds(-Seconds)
+%
+% 0 when no settings file is named: there is nothing to wait for.
 password_wait_seconds(Seconds) :-
-    getenv("DATABASE_SETTINGS_FILE", _),
-    getenv("DATABASE_PASSWORD_WAIT_SECONDS", Chars),
+    environment_values("DATABASE_SETTINGS_FILE", Paths),
+    wait_for_settings(Paths, Seconds).
+
+%% wait_for_settings(+Paths, -Seconds)
+wait_for_settings([], 0).
+wait_for_settings([_|_], Seconds) :-
+    environment_values("DATABASE_PASSWORD_WAIT_SECONDS", Values),
+    first_or_default(Values, "60", Chars),
     number_chars(Seconds, Chars).
-password_wait_seconds(60) :-
-    getenv("DATABASE_SETTINGS_FILE", _),
-    \+ getenv("DATABASE_PASSWORD_WAIT_SECONDS", _).
+
+%% environment_values(+Name, -Values)
+%
+% [Value], or [] when the variable is not set.
+environment_values(Name, Values) :-
+    findall(Value, getenv(Name, Value), Values).
 
 %% settings_passwords(-Passwords)
 %
-% [Pass] as the settings file holds it now, or [] when it cannot be read or
-% holds none.
+% The passwords the settings file holds now, in its order: [] when it cannot
+% be read or holds none.
 settings_passwords(Passwords) :-
-    findall(Pass, once(settings_password(Pass)), Passwords).
+    findall(Pass, settings_password(Pass), Passwords).
 
-settings_password(Pass) :-
+%% settings_password(-Pass)
+settings_password([C|Cs]) :-
     getenv("DATABASE_SETTINGS_FILE", Path),
     catch(file_chars(Path, Chars), _, false),
     append(["\n", Chars, "\n"], Lines),
-    phrase((..., "\nDATABASE_PASSWORD=", line(Pass), "\n", ...), Lines),
-    dif(Pass, []).
+    phrase((..., "\nDATABASE_PASSWORD=", line([C|Cs]), "\n", ...), Lines).
 
+%% file_chars(+Path, -Chars)
 file_chars(Path, Chars) :-
     open(Path, read, Stream, [type(text)]),
     get_n_chars(Stream, _, Chars),
     close(Stream).
 
+%% line(?Chars)//
+%
+% Chars up to the end of a line.
 line([]) --> [].
 line([C|Cs]) --> [C], { dif(C, '\n') }, line(Cs).
 
