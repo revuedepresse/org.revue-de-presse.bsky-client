@@ -126,6 +126,10 @@ test-synchronous-commit: compose-up ### PG_SYNCHRONOUS_COMMIT=off turns synchron
 	@set -a; . ./.env.test; set +a; \
 	scryer-prolog ./tests/pg/synchronous_commit_test.pl -g 'run_test'
 
+test-rotated-password: compose-up ### A worker whose password the server no longer takes follows its settings file to the new one
+	@set -a; . ./.env.test; set +a; \
+	bash ./tests/pg/rotated_password_test.sh
+
 test-idempotence: compose-up ### Verify ON CONFLICT (hash) DO NOTHING on the publication table
 	@set -a; . ./.env.test; set +a; \
 	scryer-prolog ./tests/pg/idempotence_test.pl -g 'run_test'
