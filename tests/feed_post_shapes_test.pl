@@ -1,5 +1,6 @@
 :- module(feed_post_shapes_test, [run_test/0]).
 
+:- use_module(library(assoc)).
 :- use_module(library(format)).
 :- use_module(library(lists)).
 :- use_module('quads', [run_quads/2]).
@@ -21,6 +22,9 @@ rest of an account's feed.
      varchar(32): insert_record_args/9 must label such a post
      malformed so the per-post catch skips it; a handle of exactly
      32 characters still fits.
+
+A video's still and its proportions are kept in the stored document:
+readers of the store illustrate the post with them.
 */
 
 make_post(Handle, Embed, Post) :-
@@ -54,6 +58,17 @@ null_embed(pairs([
 
 no_embed(pairs([])).
 
+video_embed(pairs([
+    string("$type")-string("app.bsky.embed.video#view"),
+    string("cid")-string("probe"),
+    string("playlist")-string("https://video.bsky.app/watch/did%3Aplc%3Aprobe/probe/playlist.m3u8"),
+    string("thumbnail")-string("https://video.bsky.app/watch/did%3Aplc%3Aprobe/probe/thumbnail.jpg"),
+    string("aspectRatio")-pairs([
+        string("width")-number(1080),
+        string("height")-number(1920)
+    ])
+])).
+
 % A post whose optional field is JSON null, and one whose required
 % field is.
 null_display_name_post(pairs([
@@ -86,6 +101,19 @@ null_text_post(pairs([
    make_post("probe.bsky.social", Embed, Post),
    insert_record_args(Post, _DisplayName, Handle, _Text, _Uri, _CreatedAt, _Links, _Facets, _Embeds).
    Handle = "probe.bsky.social".
+
+% A video keeps its still and its proportions in the stored document.
+?- video_embed(Embed),
+   make_post("probe.bsky.social", Embed, Post),
+   insert_record_args(Post, _DisplayName, _Handle, _Text, _AuthorAvatar, _Payload, _URI, _CreatedAt, _Popularity),
+   get_assoc(embed, _Payload, _Stored),
+   get_assoc(thumbnail, _Stored, Still),
+   get_assoc(aspectRatio, _Stored, _Shape),
+   get_assoc(width, _Shape, Width),
+   get_assoc(height, _Shape, Height).
+   Still = "https://video.bsky.app/watch/did%3Aplc%3Aprobe/probe/thumbnail.jpg",
+   Width = 1080,
+   Height = 1920.
 
 % A null optional field takes its default rather than the null.
 ?- null_display_name_post(Post),
